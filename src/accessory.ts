@@ -1,11 +1,11 @@
 import { CharacteristicValue, HAPStatus, PlatformAccessory, Service } from 'homebridge';
-import { Airflow, AirQuality, Mode, Plasmawave, Power } from 'winix-api';
+import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError } from 'winix-api';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
-import { debounce, inBackground } from './debounce';
+import { debounce } from './debounce';
 
 /**
  * The maximum filter life in hours.
@@ -76,15 +76,9 @@ export class WinixPurifierAccessory {
     characteristics.get(this.purifier, this.Characteristic.TargetAirPurifierState)
       .onGet(this.getTargetState.bind(this))
       .onSet(this.setTargetState.bind(this));
-    // The airflow write can outlast HAP's 3s warning and 10s timeout when it has to
-    // switch mode first, so this handler returns without waiting. Failures are logged
-    // and the fast-forwarded poll resyncs HomeKit to the device's real state.
     characteristics.get(this.purifier, this.Characteristic.RotationSpeed)
       .onGet(this.getRotationSpeed.bind(this))
-      .onSet(inBackground(
-        debounce(this.setRotationSpeed.bind(this), 500),
-        e => this.onBackgroundSetError('rotation speed', e),
-      ));
+      .onSet(debounce(this.setRotationSpeed.bind(this), 500, e => this.onRotationSpeedError(e)));
     characteristics.get(this.purifier, this.Characteristic.FilterLifeLevel)
       .onGet(this.getFilterLifeLevel.bind(this));
     characteristics.get(this.purifier, this.Characteristic.FilterChangeIndication)
@@ -238,13 +232,15 @@ export class WinixPurifierAccessory {
     return this.toRotationSpeed(airflow);
   }
 
-  /**
-   * Handle a set that ran in the background, past the point where its error could be
-   * returned to HomeKit. Resync so the UI falls back to the device's real state
-   * instead of showing a value that never landed.
-   */
-  onBackgroundSetError(what: string, e: unknown): void {
-    this.log.error(`error setting ${what}:`, e instanceof Error ? e.message : String(e));
+  private onRotationSpeedError(e: unknown): void {
+    if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
+      this.log.warn(`error setting rotation speed: Winix API transient: ${e.constructor.name}: ${e.message}`);
+    } else {
+      this.log.error('error setting rotation speed:', e instanceof Error ? e.message : String(e));
+    }
+    // HAP already accepted the value. Device state only changes on success, so this reverts
+    // HomeKit without an API call, which matters while the client is in its rate-limit cooldown.
+    this.sendHomekitUpdate();
     this.device.resetPollTimer();
   }
 
@@ -512,5 +508,4 @@ export class WinixPurifierAccessory {
   private toAmbientLight(ambientLight: number) {
     return Math.max(ambientLight, MIN_AMBIENT_LIGHT);
   }
-
 }
