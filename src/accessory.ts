@@ -76,6 +76,7 @@ export class WinixPurifierAccessory {
     characteristics.get(this.purifier, this.Characteristic.TargetAirPurifierState)
       .onGet(this.getTargetState.bind(this))
       .onSet(this.setTargetState.bind(this));
+    // Not awaited: leaving Auto first can outlast HAP's 3s/10s set limits.
     characteristics.get(this.purifier, this.Characteristic.RotationSpeed)
       .onGet(this.getRotationSpeed.bind(this))
       .onSet(debounce(this.setRotationSpeed.bind(this), 500, e => this.onRotationSpeedError(e)));
@@ -238,8 +239,7 @@ export class WinixPurifierAccessory {
     } else {
       this.log.error('error setting rotation speed:', e instanceof Error ? e.message : String(e));
     }
-    // HAP already accepted the value. Device state only changes on success, so this reverts
-    // HomeKit without an API call, which matters while the client is in its rate-limit cooldown.
+    // Revert from last-known state: no API call, so it works during the rate-limit cooldown.
     this.sendHomekitUpdate();
     this.device.resetPollTimer();
   }

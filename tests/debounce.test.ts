@@ -40,7 +40,6 @@ describe('debounce', () => {
     await expect(debounced(75)).resolves.toBeUndefined();
   });
 
-  // Regression: the old implementation dropped this rejection, and Homebridge stops on an unhandled one.
   it('routes a rejection to onError once per batch', async () => {
     const error = new Error('rate limited');
     const onError = vi.fn();

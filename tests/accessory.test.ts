@@ -10,7 +10,7 @@ import { WinixPurifierPlatform } from '../src/platform';
 const hap = new HomebridgeAPI().hap;
 const handlers: WinixPurifierAccessory[] = [];
 
-// HAP only validates client-supplied values when a connection is present, like a real write from iOS.
+// HAP only validates values on writes that carry a connection, like ones from iOS.
 const connection = {} as never;
 
 function deviceStatus(overrides: Partial<DeviceStatus> = {}): DeviceStatus {
@@ -56,7 +56,6 @@ async function setup(status: DeviceStatus = deviceStatus()) {
   return { client, logger, handler, speed };
 }
 
-// Mirrors HAP's own write path: Accessory.handleSetCharacteristics awaits exactly this promise.
 function write(c: HapCharacteristic, value: number) {
   return c.handleSetRequest(value, connection);
 }
@@ -72,7 +71,6 @@ describe('RotationSpeed writes through real HAP', () => {
   });
 
   afterEach(async () => {
-    // Let any stray rejection surface before the listener is removed.
     await vi.advanceTimersByTimeAsync(1_000);
     handlers.splice(0).forEach(h => h.device.stopPolling());
     await new Promise(r => setImmediate(r));
@@ -141,7 +139,7 @@ describe('RotationSpeed writes through real HAP', () => {
 
     it('reverts the slider to the real speed right away, even while rate limited', async () => {
       const { client, speed } = await setup(deviceStatus({ airflow: Airflow.Low }));
-      // WinixClient blocks every call during its cooldown, so the resync poll fails too.
+      // The client blocks every call during cooldown, so the resync poll fails too.
       client.setAirflow.mockRejectedValue(new RateLimitError());
       client.getDeviceStatus.mockRejectedValue(new RateLimitError());
 
