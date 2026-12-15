@@ -1,10 +1,11 @@
 import { CharacteristicValue, HAPStatus, PlatformAccessory, Service } from 'homebridge';
-import { Airflow, AirQuality, Mode, Plasmawave, Power } from 'winix-api';
+import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError } from 'winix-api';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
+import { debounce } from './debounce';
 
 /**
  * The maximum filter life in hours.
@@ -75,9 +76,10 @@ export class WinixPurifierAccessory {
     characteristics.get(this.purifier, this.Characteristic.TargetAirPurifierState)
       .onGet(this.getTargetState.bind(this))
       .onSet(this.setTargetState.bind(this));
+    // Not awaited: leaving Auto first can outlast HAP's 3s/10s set limits.
     characteristics.get(this.purifier, this.Characteristic.RotationSpeed)
       .onGet(this.getRotationSpeed.bind(this))
-      .onSet(this.debounce(this.setRotationSpeed.bind(this), 500));
+      .onSet(debounce(this.setRotationSpeed.bind(this), 500, e => this.onRotationSpeedError(e)));
     characteristics.get(this.purifier, this.Characteristic.FilterLifeLevel)
       .onGet(this.getFilterLifeLevel.bind(this));
     characteristics.get(this.purifier, this.Characteristic.FilterChangeIndication)
@@ -229,6 +231,17 @@ export class WinixPurifierAccessory {
     const airflow = this.device.getAirflow();
     this.log.debug('accessory:getRotationSpeed()', airflow);
     return this.toRotationSpeed(airflow);
+  }
+
+  private onRotationSpeedError(e: unknown): void {
+    if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
+      this.log.warn(`error setting rotation speed: Winix API transient: ${e.constructor.name}: ${e.message}`);
+    } else {
+      this.log.error('error setting rotation speed:', e instanceof Error ? e.message : String(e));
+    }
+    // Revert from last-known state: no API call, so it works during the rate-limit cooldown.
+    this.sendHomekitUpdate();
+    this.device.resetPollTimer();
   }
 
   async setRotationSpeed(state: CharacteristicValue): Promise<void> {
@@ -494,15 +507,5 @@ export class WinixPurifierAccessory {
 
   private toAmbientLight(ambientLight: number) {
     return Math.max(ambientLight, MIN_AMBIENT_LIGHT);
-  }
-
-  private debounce(func: (arg: CharacteristicValue) => Promise<void>, delay: number): (arg: CharacteristicValue) => Promise<void> {
-    let timeoutId: NodeJS.Timeout | null = null;
-    return async (arg: CharacteristicValue) => {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-      }
-      timeoutId = setTimeout(async () => await func(arg), delay);
-    };
   }
 }
