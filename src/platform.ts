@@ -125,13 +125,13 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
       } else if (accessory) {
         // First boot with cached accessory: create handler
         accessory.context.device = device;
-        const handler = await this.createNewAccessoryHandler(accessory, devices.length);
+        const handler = await this.createNewAccessoryHandler(accessory);
         this.handlers.set(uuid, handler);
         this.api.updatePlatformAccessories([accessory]);
       } else {
         accessory = new this.api.platformAccessory(device.deviceAlias, uuid, Categories.AIR_PURIFIER);
         accessory.context.device = device;
-        const handler = await this.createNewAccessoryHandler(accessory, devices.length);
+        const handler = await this.createNewAccessoryHandler(accessory);
         this.accessories.set(uuid, accessory);
         this.handlers.set(uuid, handler);
         accessoriesToAdd.push(accessory);
@@ -147,12 +147,12 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     this.removeOldDevices(discoveredUUIDs);
   }
 
-  private async createNewAccessoryHandler(accessory: PlatformAccessory<DeviceContext>, deviceCount: number): Promise<WinixPurifierAccessory> {
+  private async createNewAccessoryHandler(accessory: PlatformAccessory<DeviceContext>): Promise<WinixPurifierAccessory> {
     // 🫣 suppress warning message about adding characteristics which aren't required / optional, since it isn't accurate
     this.suppressCharacteristicWarnings(accessory);
     const deviceOverride = this.deviceOverrides.get(accessory.context.device.deviceId);
     const log = new DeviceLogger(this.log, accessory.context.device);
-    const handler = new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log, deviceCount);
+    const handler = new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log);
     this.unsuppressCharacteristicWarnings(accessory);
 
     await handler.initialize();

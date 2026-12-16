@@ -13,8 +13,8 @@ import { debounce } from './debounce';
  */
 const MAX_FILTER_HOURS = 6480;
 const DEFAULT_FILTER_LIFE_REPLACEMENT_PERCENTAGE = 10;
-const DEFAULT_POLL_INTERVAL_SECONDS = 30;
-const MIN_POLL_INTERVAL_SECONDS = 15;
+// Winix allows about 12 requests per device per 10 minutes, and commands count too.
+const MIN_POLL_INTERVAL_SECONDS = 90;
 const MIN_AMBIENT_LIGHT = 0.0001;
 
 export class WinixPurifierAccessory {
@@ -39,15 +39,13 @@ export class WinixPurifierAccessory {
     private readonly accessory: PlatformAccessory<DeviceContext>,
     readonly override: DeviceOverride | undefined,
     private readonly log: DeviceLogger,
-    deviceCount: number,
   ) {
     const { deviceId, deviceAlias } = accessory.context.device;
 
-    const configuredSeconds = config.pollIntervalSeconds ?? DEFAULT_POLL_INTERVAL_SECONDS;
-    const minForDeviceCount = deviceCount * 10;
-    const effectiveSeconds = Math.max(configuredSeconds, MIN_POLL_INTERVAL_SECONDS, minForDeviceCount);
+    const configuredSeconds = config.pollIntervalSeconds ?? MIN_POLL_INTERVAL_SECONDS;
+    const effectiveSeconds = Math.max(configuredSeconds, MIN_POLL_INTERVAL_SECONDS);
     if (effectiveSeconds > configuredSeconds) {
-      this.log.info(`Poll interval adjusted from ${configuredSeconds}s to ${effectiveSeconds}s to avoid Winix API rate limiting with ${deviceCount} device(s)`);
+      this.log.info(`Poll interval raised from ${configuredSeconds}s to ${effectiveSeconds}s, the minimum that stays under Winix's rate limit`);
     }
     const pollIntervalMs = effectiveSeconds * 1000;
     this.device = new Device(deviceId, pollIntervalMs, this.log, this.platform.client);
@@ -239,7 +237,7 @@ export class WinixPurifierAccessory {
     } else {
       this.log.error('error setting rotation speed:', e instanceof Error ? e.message : String(e));
     }
-    // Revert from last-known state: no API call, so it works during the rate-limit cooldown.
+    // Revert from last-known state: no API call, so it works while the device is rate limited.
     this.sendHomekitUpdate();
     this.device.resetPollTimer();
   }

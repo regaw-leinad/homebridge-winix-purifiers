@@ -48,10 +48,10 @@
       },
       "pollIntervalSeconds": {
         "title": "Poll Interval (seconds)",
-        "description": "How often to poll the Winix API for device state updates",
+        "description": "How often to poll the Winix API for device state updates. Winix rate limits each device, so the minimum is 90",
         "type": "integer",
-        "default": 30,
-        "minimum": 15,
+        "default": 90,
+        "minimum": 90,
         "required": true
       },
       "deviceRefreshIntervalMinutes": {

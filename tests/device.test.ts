@@ -15,7 +15,7 @@ vi.mock('winix-api', async () => {
   };
 
   class RateLimitError extends Error {
-    constructor() {
+    constructor(public readonly retryAfterMs?: number) {
       super('Rate limited by Winix API');
       this.name = 'RateLimitError';
     }
@@ -547,40 +547,82 @@ describe('Device', () => {
       expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('rate limited'));
     });
 
-    it('should retry at normal interval on RateLimitError (no backoff)', async () => {
+    it('should not poll again until Retry-After has passed', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
 
-      vi.mocked(client.getDeviceStatus).mockRejectedValue(new RateLimitError());
+      vi.mocked(client.getDeviceStatus).mockRejectedValueOnce(new RateLimitError(600_000));
       const onUpdate = vi.fn();
       device.startPolling(onUpdate);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
-      // First poll — rate limited
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2); // initialFetch + 1 poll
+      await vi.advanceTimersByTimeAsync(599_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
-      // Should retry at normal interval, not exponential backoff
-      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(3);
       expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(device.isReachable()).toBe(true);
     });
 
-    it('should recover after rate limit clears', async () => {
+    it('should pause 10 minutes when Winix sends no Retry-After', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
 
-      vi.mocked(client.getDeviceStatus).mockRejectedValue(new RateLimitError());
-      const onUpdate = vi.fn();
-      device.startPolling(onUpdate);
+      vi.mocked(client.getDeviceStatus).mockRejectedValueOnce(new RateLimitError());
+      device.startPolling(vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
 
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      expect(device.isReachable()).toBe(true);
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
-      // Recovery
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(3);
+    });
+
+    it('should fail commands during the pause without calling Winix', async () => {
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      expect(onUpdate).toHaveBeenCalled();
-      expect(device.isReachable()).toBe(true);
+      await device.initialFetch();
+
+      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
+      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+
+      await vi.advanceTimersByTimeAsync(300_000);
+      await expect(device.setPower(Power.Off)).rejects.toMatchObject({ retryAfterMs: 300_000 });
+      expect(client.setPower).not.toHaveBeenCalled();
+      expect(device.getPower()).toBe(Power.On);
+    });
+
+    it('should accept commands again once the pause is over', async () => {
+      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
+      await device.initialFetch();
+
+      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
+      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+
+      await vi.advanceTimersByTimeAsync(600_000);
+      vi.mocked(client.setPlasmawave).mockResolvedValue(Plasmawave.Off);
+      await device.setPlasmawave(Plasmawave.Off);
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+    });
+
+    it('should hold a requested poll until the pause is over', async () => {
+      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
+      await device.initialFetch();
+
+      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
+      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+      vi.mocked(client.getDeviceStatus).mockClear();
+
+      device.resetPollTimer();
+      await vi.advanceTimersByTimeAsync(599_000);
+      expect(client.getDeviceStatus).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
     });
 
     it('should handle RateLimitError during initialFetch gracefully', async () => {
@@ -714,8 +756,8 @@ describe('Device', () => {
       expect(client.getDeviceStatus).not.toHaveBeenCalled();
     });
 
-    it('retries quickly after a rate-limited initialFetch (within 90s, not full interval)', async () => {
-      vi.mocked(client.getDeviceStatus).mockRejectedValue(new RateLimitError());
+    it('waits out Retry-After after a rate-limited initialFetch', async () => {
+      vi.mocked(client.getDeviceStatus).mockRejectedValue(new RateLimitError(600_000));
       await longDevice.initialFetch();
       expect(longDevice.hasData()).toBe(false);
 
@@ -723,8 +765,10 @@ describe('Device', () => {
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       longDevice.startPolling(vi.fn());
 
-      // Should fire within ~90s, well before the 5min interval jitter would have ended
-      await vi.advanceTimersByTimeAsync(90_000);
+      await vi.advanceTimersByTimeAsync(599_000);
+      expect(client.getDeviceStatus).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1_000);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
       expect(longDevice.hasData()).toBe(true);
     });
