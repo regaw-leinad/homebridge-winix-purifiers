@@ -2,8 +2,6 @@ name: Integration Tests
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '30 6 * * *' # Daily at 6:30am UTC (30 min after winix-api)
 
 jobs:
   integration:
