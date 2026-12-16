@@ -547,7 +547,7 @@ describe('Device', () => {
       expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('rate limited'));
     });
 
-    it('should not poll again until Retry-After has passed', async () => {
+    it('should not poll again until Retry-After plus a margin has passed', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
@@ -558,7 +558,7 @@ describe('Device', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
-      await vi.advanceTimersByTimeAsync(599_000);
+      await vi.advanceTimersByTimeAsync(629_000);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
       await vi.advanceTimersByTimeAsync(1_000);
@@ -567,7 +567,7 @@ describe('Device', () => {
       expect(device.isReachable()).toBe(true);
     });
 
-    it('should pause 10 minutes when Winix sends no Retry-After', async () => {
+    it('should pause 10 minutes plus a margin when Winix sends no Retry-After', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
@@ -576,53 +576,77 @@ describe('Device', () => {
       device.startPolling(vi.fn());
       await vi.advanceTimersByTimeAsync(0);
 
-      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1_000);
+      await vi.advanceTimersByTimeAsync(629_000);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
 
       await vi.advanceTimersByTimeAsync(1_000);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(3);
     });
 
-    it('should fail commands during the pause without calling Winix', async () => {
+    it('should still send commands while status is paused', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
 
-      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
-      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+      vi.mocked(client.getDeviceStatus).mockRejectedValueOnce(new RateLimitError(600_000));
+      device.startPolling(vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
 
-      await vi.advanceTimersByTimeAsync(300_000);
-      await expect(device.setPower(Power.Off)).rejects.toMatchObject({ retryAfterMs: 300_000 });
-      expect(client.setPower).not.toHaveBeenCalled();
-      expect(device.getPower()).toBe(Power.On);
+      vi.mocked(client.setPower).mockResolvedValue(Power.Off);
+      await device.setPower(Power.Off);
+      expect(client.setPower).toHaveBeenCalledWith(DEVICE_ID, Power.Off);
+      expect(device.getPower()).toBe(Power.Off);
     });
 
-    it('should accept commands again once the pause is over', async () => {
+    it('should not pause status when a command is rate limited', async () => {
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       await device.initialFetch();
-
-      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
-      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
-
-      await vi.advanceTimersByTimeAsync(600_000);
-      vi.mocked(client.setPlasmawave).mockResolvedValue(Plasmawave.Off);
-      await device.setPlasmawave(Plasmawave.Off);
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
-    });
-
-    it('should hold a requested poll until the pause is over', async () => {
-      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
-      await device.initialFetch();
+      device.startPolling(vi.fn());
 
       vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new RateLimitError(600_000));
       await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
       vi.mocked(client.getDeviceStatus).mockClear();
 
       device.resetPollTimer();
-      await vi.advanceTimersByTimeAsync(599_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('should hold a requested poll until the pause is over', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
+      await device.initialFetch();
+
+      vi.mocked(client.getDeviceStatus).mockRejectedValueOnce(new RateLimitError(600_000));
+      device.startPolling(vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
+      vi.mocked(client.getDeviceStatus).mockClear();
+
+      device.resetPollTimer();
+      await vi.advanceTimersByTimeAsync(629_000);
       expect(client.getDeviceStatus).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(1_000);
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('should hold refreshes once 8 status requests landed in 10 minutes', async () => {
+      vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
+      await device.initialFetch();
+      device.startPolling(vi.fn());
+
+      for (let refresh = 0; refresh < 7; refresh++) {
+        device.resetPollTimer();
+        await vi.advanceTimersByTimeAsync(3_000);
+      }
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(8);
+
+      device.resetPollTimer();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(8);
+
+      await vi.advanceTimersByTimeAsync(600_000 - 24_000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(9);
     });
 
     it('should handle RateLimitError during initialFetch gracefully', async () => {
@@ -756,7 +780,7 @@ describe('Device', () => {
       expect(client.getDeviceStatus).not.toHaveBeenCalled();
     });
 
-    it('waits out Retry-After after a rate-limited initialFetch', async () => {
+    it('waits out Retry-After plus a margin after a rate-limited initialFetch', async () => {
       vi.mocked(client.getDeviceStatus).mockRejectedValue(new RateLimitError(600_000));
       await longDevice.initialFetch();
       expect(longDevice.hasData()).toBe(false);
@@ -765,7 +789,7 @@ describe('Device', () => {
       vi.mocked(client.getDeviceStatus).mockResolvedValue(mockStatus);
       longDevice.startPolling(vi.fn());
 
-      await vi.advanceTimersByTimeAsync(599_000);
+      await vi.advanceTimersByTimeAsync(629_000);
       expect(client.getDeviceStatus).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(1_000);

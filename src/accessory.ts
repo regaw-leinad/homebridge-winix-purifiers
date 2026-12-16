@@ -13,7 +13,7 @@ import { debounce } from './debounce';
  */
 const MAX_FILTER_HOURS = 6480;
 const DEFAULT_FILTER_LIFE_REPLACEMENT_PERCENTAGE = 10;
-// Winix allows about 12 requests per device per 10 minutes, and commands count too.
+// Winix allows about 10 status requests per device per 10 minutes; this leaves room for refreshes after commands.
 const MIN_POLL_INTERVAL_SECONDS = 90;
 const MIN_AMBIENT_LIGHT = 0.0001;
 

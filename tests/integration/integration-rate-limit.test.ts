@@ -86,18 +86,18 @@ describe.runIf(canRun)('rate limiting integration', () => {
     expect(fetchLogged('warn', 'RateLimitError')).toBe(true);
   }, 15_000);
 
-  it('should throw RateLimitError on SET command without changing state', async () => {
-    const blocked = new Device(DEVICE_ID!, 90_000, createTestLogger().log, new WinixClient(identityId));
+  it('should still send commands while status is blocked', async () => {
+    const plasmawave = device.getPlasmawave();
 
-    await expect(blocked.setPower(Power.On)).rejects.toThrow(RateLimitError);
-    expect(blocked.getPower()).toBe(Power.Off);
+    await expect(device.setPlasmawave(plasmawave)).resolves.toBeUndefined();
+    expect(device.getPlasmawave()).toBe(plasmawave);
   }, 15_000);
 
   it('should stay reachable while rate limited and recover after Retry-After', async () => {
     let updateCount = 0;
     device.startPolling(() => updateCount++);
 
-    const deadline = Date.now() + rateLimit.retryAfterMs! + 3 * 90_000;
+    const deadline = Date.now() + rateLimit.retryAfterMs! + 2 * 90_000;
     while (updateCount === 0 && Date.now() < deadline) {
       await new Promise(r => setTimeout(r, 10_000));
       expect(device.isReachable()).toBe(true);

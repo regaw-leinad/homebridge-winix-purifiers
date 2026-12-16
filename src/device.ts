@@ -3,6 +3,7 @@ import {
   RateLimitError, UpstreamUnavailableError, WinixClient,
 } from 'winix-api';
 import { DeviceLogger } from './logger';
+import { RequestWindow } from './request-window';
 
 export interface DeviceState extends DeviceStatus {
   // These fields are optional in DeviceStatus (model-dependent), but the plugin
@@ -16,8 +17,13 @@ export interface DeviceState extends DeviceStatus {
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const COMMAND_DELAY_MS = 1500;
 const UNREACHABLE_THRESHOLD = 3;
-// Winix blocks a device for 10 minutes once it is over its limit; used when it sends no Retry-After.
+// Winix blocks a device's status after about 10 requests in 10 minutes; stay under it, refreshes included.
+const STATUS_WINDOW_MS = 10 * 60 * 1000;
+const STATUS_REQUESTS_PER_WINDOW = 8;
+// Used when Winix sends no Retry-After.
 const DEFAULT_RATE_LIMIT_PAUSE_MS = 10 * 60 * 1000;
+// Winix keeps a device blocked a little past its Retry-After.
+const RATE_LIMIT_MARGIN_MS = 30 * 1000;
 const FAILED_FETCH_RETRY_MS = 90 * 1000;
 
 export class Device {
@@ -27,6 +33,7 @@ export class Device {
   private pollTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
   private rateLimitedUntil = 0;
+  private readonly statusWindow = new RequestWindow(STATUS_REQUESTS_PER_WINDOW, STATUS_WINDOW_MS);
   private onUpdate: (() => void) | null = null;
 
   constructor(
@@ -57,7 +64,7 @@ export class Device {
   async initialFetch(): Promise<void> {
     try {
       this.log.debug('device:initialFetch()');
-      const newState = await this.call(() => this.client.getDeviceStatus(this.deviceId));
+      const newState = await this.fetchStatus();
       Object.assign(this.state, newState);
       this.hasReceivedData = true;
       this.consecutiveFailures = 0;
@@ -136,7 +143,7 @@ export class Device {
     }
 
     this.log.debug('device:setPower()', initialPower, value);
-    await this.call(() => this.client.setPower(this.deviceId, value));
+    await this.client.setPower(this.deviceId, value);
     this.state.power = value;
 
     // Side effects observed from device testing
@@ -158,7 +165,7 @@ export class Device {
     }
 
     this.log.debug('device:setMode(%s)', value);
-    await this.call(() => this.client.setMode(this.deviceId, value));
+    await this.client.setMode(this.deviceId, value);
     this.state.mode = value;
 
     // Side effects observed from device testing
@@ -179,7 +186,7 @@ export class Device {
       await new Promise(r => setTimeout(r, COMMAND_DELAY_MS));
     }
 
-    await this.call(() => this.client.setAirflow(this.deviceId, value));
+    await this.client.setAirflow(this.deviceId, value);
     this.state.airflow = value;
 
     // Side effects observed from device testing
@@ -191,7 +198,7 @@ export class Device {
   async setPlasmawave(value: Plasmawave): Promise<void> {
     this.log.debug('device:setPlasmawave()', value);
     await this.ensureOn();
-    await this.call(() => this.client.setPlasmawave(this.deviceId, value));
+    await this.client.setPlasmawave(this.deviceId, value);
     this.state.plasmawave = value;
   }
 
@@ -201,23 +208,28 @@ export class Device {
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
     }
-    this.pollTimer = setTimeout(() => this.poll(), Math.max(delayMs, this.rateLimitRemainingMs()));
+    this.pollTimer = setTimeout(() => this.poll(), Math.max(delayMs, this.statusWaitMs()));
   }
 
-  private async call<T>(request: () => Promise<T>): Promise<T> {
+  private async fetchStatus(): Promise<DeviceStatus> {
     const remainingMs = this.rateLimitRemainingMs();
     if (remainingMs > 0) {
       throw new RateLimitError(remainingMs);
     }
 
+    this.statusWindow.record();
     try {
-      return await request();
+      return await this.client.getDeviceStatus(this.deviceId);
     } catch (e: unknown) {
       if (e instanceof RateLimitError) {
-        this.rateLimitedUntil = Date.now() + (e.retryAfterMs ?? DEFAULT_RATE_LIMIT_PAUSE_MS);
+        this.rateLimitedUntil = Date.now() + (e.retryAfterMs ?? DEFAULT_RATE_LIMIT_PAUSE_MS) + RATE_LIMIT_MARGIN_MS;
       }
       throw e;
     }
+  }
+
+  private statusWaitMs(): number {
+    return Math.max(this.rateLimitRemainingMs(), this.statusWindow.waitMs());
   }
 
   private rateLimitRemainingMs(): number {
@@ -227,7 +239,7 @@ export class Device {
   private async poll(): Promise<void> {
     try {
       this.log.debug('device:poll()');
-      const newState = await this.call(() => this.client.getDeviceStatus(this.deviceId));
+      const newState = await this.fetchStatus();
       Object.assign(this.state, newState);
       this.hasReceivedData = true;
       this.consecutiveFailures = 0;
