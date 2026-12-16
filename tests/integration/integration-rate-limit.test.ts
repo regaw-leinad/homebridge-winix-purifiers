@@ -47,8 +47,7 @@ async function drainUntilRateLimited(client: WinixClient, deviceId: string): Pro
   throw new Error('Failed to trigger rate limit after 100 requests');
 }
 
-// These tests run in order and deliberately push the device over Winix's limit,
-// then wait out the block, so the file takes about 12 minutes.
+// These tests run in order and deliberately push the device over Winix's limit, then wait out the block.
 describe.runIf(canRun)('rate limiting integration', () => {
   let identityId: string;
   const { log, hasMessageContaining } = createTestLogger();

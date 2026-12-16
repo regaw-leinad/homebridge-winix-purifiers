@@ -88,7 +88,6 @@ describe.runIf(hasCredentials)('plugin integration', () => {
     }, 15_000);
 
     it('should receive updates via polling', async () => {
-      // One poll a minute keeps this test far under Winix's per-device limit.
       client = new WinixClient(handler.getIdentityId());
       device = new Device(DEVICE_ID!, 60_000, log, client);
       await device.initialFetch();
