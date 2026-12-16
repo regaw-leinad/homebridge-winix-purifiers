@@ -32,142 +32,79 @@ function createTestLogger() {
   };
 }
 
-async function waitForRecovery(client: WinixClient, deviceId: string, timeoutMs = 5 * 60_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+async function drainUntilRateLimited(client: WinixClient, deviceId: string): Promise<RateLimitError> {
+  for (let requestCount = 0; requestCount < 100; requestCount++) {
     try {
       await client.getDeviceStatus(deviceId);
-      return; // success
-    } catch {
-      const cooldown = client.getCooldownRemaining();
-      const waitMs = cooldown > 0 ? cooldown + 5_000 : 10_000;
-      console.log(`  Recovery probe failed, waiting ${waitMs}ms...`);
-      await new Promise(r => setTimeout(r, waitMs));
-    }
-  }
-  throw new Error(`API did not recover within ${timeoutMs}ms`);
-}
-
-async function drainBucket(client: WinixClient, deviceId: string): Promise<number> {
-  let requestCount = 0;
-  let rateLimited = false;
-  while (!rateLimited && requestCount < 500) {
-    try {
-      await client.getDeviceStatus(deviceId);
-      requestCount++;
     } catch (e) {
       if (e instanceof RateLimitError) {
-        rateLimited = true;
-      } else {
-        throw e;
+        console.log(`Rate limited after ${requestCount} requests`);
+        return e;
       }
+      throw e;
     }
   }
-  if (!rateLimited) {
-    throw new Error(`Failed to trigger rate limit after ${requestCount} requests`);
-  }
-  return requestCount;
+  throw new Error('Failed to trigger rate limit after 100 requests');
 }
 
+// These tests run in order and deliberately push the device over Winix's limit, then wait out the block.
 describe.runIf(canRun)('rate limiting integration', () => {
-  // Tests 1 and 2 share a pre-drained client (efficient, no recovery wait needed).
-  // Test 3 uses its own client so it can do initialFetch before draining.
-  let drainedClient: WinixClient;
   let identityId: string;
+  const { log, hasMessageContaining } = createTestLogger();
+  let device: Device;
+  let rateLimit: RateLimitError;
 
   beforeAll(async () => {
     const storagePath = await mkdtemp(path.join(tmpdir(), 'winix-rate-limit-'));
     const handler = new WinixHandler(storagePath, ENCRYPTION_KEY);
     await handler.login(USERNAME!, PASSWORD!);
     identityId = handler.getIdentityId();
+  }, 30_000);
 
-    drainedClient = new WinixClient(identityId);
-    const count = await drainBucket(drainedClient, DEVICE_ID!);
-    console.log(`Drained bucket after ${count} requests`);
-    expect(drainedClient.getCooldownRemaining()).toBeGreaterThan(0);
+  it('should fetch state before the device is rate limited', async () => {
+    device = new Device(DEVICE_ID!, 90_000, log, new WinixClient(identityId));
+    await device.initialFetch();
+
+    expect(device.hasData()).toBe(true);
+  }, 15_000);
+
+  it('should report Winix\'s Retry-After once the device is over its limit', async () => {
+    rateLimit = await drainUntilRateLimited(new WinixClient(identityId), DEVICE_ID!);
+
+    expect(rateLimit.retryAfterMs).toBeGreaterThan(0);
   }, 120_000);
 
   it('should handle rate limit during initialFetch gracefully', async () => {
-    // Device created with an already-rate-limited client.
-    // initialFetch should not crash, should use defaults, should log a warning.
-    const { log, hasMessageContaining } = createTestLogger();
-    const device = new Device(DEVICE_ID!, 30_000, log, drainedClient);
+    const { log: fetchLog, hasMessageContaining: fetchLogged } = createTestLogger();
+    const blocked = new Device(DEVICE_ID!, 90_000, fetchLog, new WinixClient(identityId));
 
-    await device.initialFetch();
+    await blocked.initialFetch();
 
-    expect(device.hasData()).toBe(false);
-    expect(device.getPower()).toBe(Power.Off);
-    expect(hasMessageContaining('warn', 'RateLimitError')).toBe(true);
+    expect(blocked.hasData()).toBe(false);
+    expect(blocked.getPower()).toBe(Power.Off);
+    expect(fetchLogged('warn', 'RateLimitError')).toBe(true);
   }, 15_000);
 
-  it('should throw RateLimitError on SET command without changing state', async () => {
-    // Device starts with default state (power=Off). Trying to set power=On
-    // should throw RateLimitError and not update the optimistic state.
-    const { log } = createTestLogger();
-    const device = new Device(DEVICE_ID!, 30_000, log, drainedClient);
+  it('should still send commands while status is blocked', async () => {
+    const plasmawave = device.getPlasmawave();
 
-    await expect(device.setPower(Power.On)).rejects.toThrow(RateLimitError);
-    expect(device.getPower()).toBe(Power.Off);
+    await expect(device.setPlasmawave(plasmawave)).resolves.toBeUndefined();
+    expect(device.getPlasmawave()).toBe(plasmawave);
   }, 15_000);
 
-  it('should stay reachable during rate limit and recover after cooldown', async () => {
-    // This test uses its own client so we can:
-    // 1. Wait for API recovery (poll, don't guess)
-    // 2. Do a successful initialFetch (device becomes reachable)
-    // 3. Drain the bucket (device enters rate limit)
-    // 4. Verify device stays reachable during cooldown
-    // 5. Wait for recovery (poll, don't guess)
-    // 6. Verify polling delivered updates
-    const { log, hasMessageContaining } = createTestLogger();
-    const client = new WinixClient(identityId);
-    const device = new Device(DEVICE_ID!, 5_000, log, client);
-
-    // Step 1: Wait for API to recover from earlier tests.
-    // AWS WAF recovery timing is unpredictable, so poll instead of guessing.
-    const probeClient = new WinixClient(identityId);
-    console.log('Waiting for API to recover from earlier tests...');
-    await waitForRecovery(probeClient, DEVICE_ID!);
-
-    // Step 2: Fetch until the device has data and is reachable.
-    // initialFetch() intentionally swallows a RateLimitError and leaves the
-    // device without data (see Device.initialFetch). The probe above confirmed
-    // recovery, but WAF can re-throttle between the probe and this fetch, so
-    // poll instead of assuming a single fetch succeeds.
-    const fetchDeadline = Date.now() + 60_000;
-    while (!device.hasData() && Date.now() < fetchDeadline) {
-      await device.initialFetch();
-      if (!device.hasData()) {
-        await new Promise(r => setTimeout(r, 5_000));
-      }
-    }
-    expect(device.hasData()).toBe(true);
-    expect(device.isReachable()).toBe(true);
-
-    // Step 3: Drain the bucket on this client
-    const count = await drainBucket(client, DEVICE_ID!);
-    console.log(`Drained bucket after ${count} requests`);
-    expect(client.getCooldownRemaining()).toBeGreaterThan(0);
-
-    // Step 4: Start polling. Polls will hit RateLimitError but device should
-    // NOT become unreachable (consecutiveFailures should not increment).
+  it('should stay reachable while rate limited and recover after Retry-After', async () => {
     let updateCount = 0;
     device.startPolling(() => updateCount++);
 
-    await new Promise(r => setTimeout(r, 12_000));
-    expect(hasMessageContaining('warn', 'rate limited')).toBe(true);
-    expect(device.isReachable()).toBe(true);
-
-    // Step 5: Wait for recovery by polling, not fixed sleeps.
-    // The polling loop will naturally recover once the API starts responding.
-    console.log('Waiting for polling to recover...');
-    const deadline = Date.now() + 5 * 60_000;
+    const deadline = Date.now() + rateLimit.retryAfterMs! + 2 * 90_000;
     while (updateCount === 0 && Date.now() < deadline) {
       await new Promise(r => setTimeout(r, 10_000));
+      expect(device.isReachable()).toBe(true);
     }
     device.stopPolling();
 
-    // Step 6: Verify recovery
+    expect(hasMessageContaining('warn', 'rate limited')).toBe(true);
     expect(updateCount).toBeGreaterThanOrEqual(1);
     expect(device.isReachable()).toBe(true);
-  }, 600_000);
+  }, 20 * 60_000);
 });

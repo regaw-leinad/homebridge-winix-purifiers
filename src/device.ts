@@ -3,6 +3,7 @@ import {
   RateLimitError, UpstreamUnavailableError, WinixClient,
 } from 'winix-api';
 import { DeviceLogger } from './logger';
+import { RequestWindow } from './request-window';
 
 export interface DeviceState extends DeviceStatus {
   // These fields are optional in DeviceStatus (model-dependent), but the plugin
@@ -16,8 +17,13 @@ export interface DeviceState extends DeviceStatus {
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const COMMAND_DELAY_MS = 1500;
 const UNREACHABLE_THRESHOLD = 3;
-// 90s clears WinixClient's internal 60s rate-limit cooldown plus a small buffer,
-// so the first poll after a rate-limited initialFetch actually has a chance to succeed.
+// Winix blocks a device's status after about 10 requests in 10 minutes; stay under it, refreshes included.
+const STATUS_WINDOW_MS = 10 * 60 * 1000;
+const STATUS_REQUESTS_PER_WINDOW = 8;
+// Used when Winix sends no Retry-After.
+const DEFAULT_RATE_LIMIT_PAUSE_MS = 10 * 60 * 1000;
+// Winix keeps a device blocked a little past its Retry-After.
+const RATE_LIMIT_MARGIN_MS = 30 * 1000;
 const FAILED_FETCH_RETRY_MS = 90 * 1000;
 
 export class Device {
@@ -26,6 +32,8 @@ export class Device {
   private hasReceivedData = false;
   private pollTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
+  private rateLimitedUntil = 0;
+  private readonly statusWindow = new RequestWindow(STATUS_REQUESTS_PER_WINDOW, STATUS_WINDOW_MS);
   private onUpdate: (() => void) | null = null;
 
   constructor(
@@ -56,7 +64,7 @@ export class Device {
   async initialFetch(): Promise<void> {
     try {
       this.log.debug('device:initialFetch()');
-      const newState = await this.client.getDeviceStatus(this.deviceId);
+      const newState = await this.fetchStatus();
       Object.assign(this.state, newState);
       this.hasReceivedData = true;
       this.consecutiveFailures = 0;
@@ -72,10 +80,8 @@ export class Device {
 
   startPolling(onUpdate: () => void): void {
     this.onUpdate = onUpdate;
-    // If initialFetch failed (rate limited, upstream unavailable, etc.), the device
-    // is unreachable in HomeKit until the first successful poll. Skip the full-interval
-    // jitter and retry soon to close that window. Otherwise stagger the first poll
-    // with a random delay to avoid all devices hitting the API at the same time.
+    // Stagger the first poll so devices don't all hit the API at once. If initialFetch
+    // failed, the device is unreachable in HomeKit until a poll succeeds, so retry sooner.
     const delay = this.hasReceivedData
       ? Math.floor(Math.random() * this.pollIntervalMs)
       : Math.min(FAILED_FETCH_RETRY_MS, this.pollIntervalMs);
@@ -202,13 +208,38 @@ export class Device {
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
     }
-    this.pollTimer = setTimeout(() => this.poll(), delayMs);
+    this.pollTimer = setTimeout(() => this.poll(), Math.max(delayMs, this.statusWaitMs()));
+  }
+
+  private async fetchStatus(): Promise<DeviceStatus> {
+    const remainingMs = this.rateLimitRemainingMs();
+    if (remainingMs > 0) {
+      throw new RateLimitError(remainingMs);
+    }
+
+    this.statusWindow.record();
+    try {
+      return await this.client.getDeviceStatus(this.deviceId);
+    } catch (e: unknown) {
+      if (e instanceof RateLimitError) {
+        this.rateLimitedUntil = Date.now() + (e.retryAfterMs ?? DEFAULT_RATE_LIMIT_PAUSE_MS) + RATE_LIMIT_MARGIN_MS;
+      }
+      throw e;
+    }
+  }
+
+  private statusWaitMs(): number {
+    return Math.max(this.rateLimitRemainingMs(), this.statusWindow.waitMs());
+  }
+
+  private rateLimitRemainingMs(): number {
+    return Math.max(0, this.rateLimitedUntil - Date.now());
   }
 
   private async poll(): Promise<void> {
     try {
       this.log.debug('device:poll()');
-      const newState = await this.client.getDeviceStatus(this.deviceId);
+      const newState = await this.fetchStatus();
       Object.assign(this.state, newState);
       this.hasReceivedData = true;
       this.consecutiveFailures = 0;
@@ -216,8 +247,9 @@ export class Device {
       this.onUpdate?.();
     } catch (e: unknown) {
       if (e instanceof RateLimitError) {
-        this.log.warn('device:poll() rate limited, retrying on next interval');
-        this.schedulePoll(this.pollIntervalMs);
+        const retryMs = Math.max(this.pollIntervalMs, this.rateLimitRemainingMs());
+        this.log.warn(`device:poll() rate limited by Winix, retrying in ${Math.round(retryMs / 1000)}s`);
+        this.schedulePoll(retryMs);
         return;
       }
       // Transient upstream conditions (Winix "no data", 5xx, DNS/connect failures,

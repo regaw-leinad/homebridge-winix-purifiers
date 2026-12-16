@@ -89,46 +89,17 @@ describe.runIf(hasCredentials)('plugin integration', () => {
 
     it('should receive updates via polling', async () => {
       client = new WinixClient(handler.getIdentityId());
-      device = new Device(DEVICE_ID!, 5_000, log, client);
+      device = new Device(DEVICE_ID!, 60_000, log, client);
       await device.initialFetch();
 
       let updateCount = 0;
       device.startPolling(() => updateCount++);
 
-      // First poll has random jitter up to pollIntervalMs (5s), then polls every 5s.
-      // Wait 15s to guarantee at least one poll fires regardless of jitter.
-      await new Promise(r => setTimeout(r, 15_000));
+      // The first poll lands at a random point inside the first interval.
+      await new Promise(r => setTimeout(r, 65_000));
       device.stopPolling();
 
       expect(updateCount).toBeGreaterThanOrEqual(1);
-    }, 25_000);
-
-    it('should work with shared WinixClient across two devices', async () => {
-      client = new WinixClient(handler.getIdentityId());
-      const device1 = new Device(DEVICE_ID!, 5_000, log, client);
-      const device2 = new Device(DEVICE_ID!, 7_000, log, client);
-
-      await device1.initialFetch();
-      await device2.initialFetch();
-
-      let updates1 = 0;
-      let updates2 = 0;
-      device1.startPolling(() => updates1++);
-      device2.startPolling(() => updates2++);
-
-      // Jitter can be up to pollIntervalMs per device. Worst case:
-      // device1: 5s jitter + 5s interval = 10s, device2: 7s jitter + 7s interval = 14s.
-      // Wait 20s to guarantee both fire at least once.
-      await new Promise(r => setTimeout(r, 20_000));
-      device1.stopPolling();
-      device2.stopPolling();
-
-      expect(updates1).toBeGreaterThanOrEqual(1);
-      expect(updates2).toBeGreaterThanOrEqual(1);
-      expect(client.getCooldownRemaining()).toBe(0);
-
-      // Clean up for afterEach
-      device = device1;
-    }, 30_000);
+    }, 80_000);
   });
 });

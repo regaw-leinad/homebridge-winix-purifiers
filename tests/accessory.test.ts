@@ -238,19 +238,16 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
       s.expectHomeKitMatchesDevice();
     });
 
-    it('holds off the API through the cooldown, then resyncs from Winix', async () => {
+    it('resyncs from Winix, since status has its own limit', async () => {
       const s = await start();
       winix.failControl.A04 = 429;
 
       await s.hapWrite(s.speed, 75);
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(winix.statusRequests()).toBe(0);
-
-      // Someone changes the speed on the purifier itself during the lockout.
+      // Someone changes the speed on the purifier itself.
       winix.attributes.A04 = '02';
-      await vi.advanceTimersByTimeAsync(3_600_000);
+      await vi.advanceTimersByTimeAsync(10_000);
 
-      expect(winix.statusRequests()).toBeGreaterThan(0);
+      expect(winix.statusRequests()).toBe(1);
       s.expectHomeKitMatchesDevice();
     });
 

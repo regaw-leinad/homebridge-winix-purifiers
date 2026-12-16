@@ -3573,10 +3573,10 @@ why-is-node-running@^2.3.0:
     siginfo "^2.0.0"
     stackback "0.0.2"
 
-winix-api@2.0.4:
-  version "2.0.4"
-  resolved "https://registry.yarnpkg.com/winix-api/-/winix-api-2.0.4.tgz#aaa8a433d2c303ff66986183a4dbd68957b2a244"
-  integrity sha512-BJrTf01m+hxU4TAQZ78fFoLsVETjr5ogLwD224d1CRLV+hoRUbi1Q5Fj9Usvzrxbtknc+FkGSHN5IYTO8ySjmg==
+winix-api@3.0.0:
+  version "3.0.0"
+  resolved "https://registry.yarnpkg.com/winix-api/-/winix-api-3.0.0.tgz#917ee754f572700e5d10bde35d10882401220710"
+  integrity sha512-H3+kiTC4xUHAJj1uysuvryl9pUHsfl/lFY3Ws/7cupvcqfdg+2cf/3ThXiE8dJgYvvzxkvxhVuy7aVNdtnuB8Q==
   dependencies:
     "@aws-sdk/client-cognito-identity" "3.1014.0"
     "@aws-sdk/client-cognito-identity-provider" "3.1014.0"
