@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll, afterEach, beforeAll } from 'vitest';
 import { Power, Mode, Airflow, WinixClient } from 'winix-api';
 import { WinixHandler } from '../../src/winix';
 import { ENCRYPTION_KEY } from '../../src/settings';
-import { Device } from '../../src/device';
+import { PolledDevice, polledDevice } from './poller';
 import { WinixPluginAuth } from '../../src/config';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -66,17 +66,18 @@ describe.runIf(hasCredentials)('plugin integration', () => {
 
   describe.runIf(DEVICE_ID)('Device', () => {
     let client: WinixClient;
-    let device: Device;
+    let polled: PolledDevice | undefined;
 
     afterEach(() => {
-      device?.stopPolling();
+      polled?.poller.stop();
     });
 
     it('should fetch device status on initialFetch', async () => {
       client = new WinixClient(handler.getIdentityId());
-      device = new Device(DEVICE_ID!, 30_000, log, client);
+      polled = polledDevice(DEVICE_ID!, 30_000, log, client);
+      const { device, poller } = polled;
 
-      await device.initialFetch();
+      await poller.initialFetch();
 
       expect(device.hasData()).toBe(true);
       expect(device.isReachable()).toBe(true);
@@ -89,15 +90,17 @@ describe.runIf(hasCredentials)('plugin integration', () => {
 
     it('should receive updates via polling', async () => {
       client = new WinixClient(handler.getIdentityId());
-      device = new Device(DEVICE_ID!, 60_000, log, client);
-      await device.initialFetch();
-
       let updateCount = 0;
-      device.startPolling(() => updateCount++);
+      polled = polledDevice(DEVICE_ID!, 60_000, log, client, () => updateCount++);
+      const { poller } = polled;
+      await poller.initialFetch();
+      updateCount = 0;
+
+      poller.start();
 
       // The first poll lands at a random point inside the first interval.
       await new Promise(r => setTimeout(r, 65_000));
-      device.stopPolling();
+      poller.stop();
 
       expect(updateCount).toBeGreaterThanOrEqual(1);
     }, 80_000);
