@@ -29,7 +29,7 @@ const TILES_BEFORE_DETECTION = {
 };
 const EVERYTHING = { ...TILES_BEFORE_DETECTION, exposeDisplayLight: true, exposeChildLock: true };
 
-const { AirQuality, Brightness, On, PM2_5Density } = hap.Characteristic;
+const { AirQuality, Brightness, FilterLifeLevel, On, PM2_5Density } = hap.Characteristic;
 const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
   airQuality: [hap.Service.AirQualitySensor, 'air-quality-sensor'],
   plasmawave: [hap.Service.Switch, 'switch-plasmawave'],
@@ -198,6 +198,26 @@ describe('features from what the purifier reports', () => {
     });
   });
 
+  describe('filter life', () => {
+    it.each([
+      ['a 9 month model', { modelFilterMaxPeriod: '9', userFilterMaxPeriod: null }, 54],
+      ['a 12 month model', { modelFilterMaxPeriod: '12', userFilterMaxPeriod: null }, 65],
+      ['a shorter period set in the Winix app', { modelFilterMaxPeriod: '9', userFilterMaxPeriod: '6' }, 31],
+      ['a longer period set in the Winix app', { modelFilterMaxPeriod: '9', userFilterMaxPeriod: '12' }, 54],
+      ['no period from Winix', {}, 54],
+    ])('uses %s', async (_, device, expected) => {
+      const { accessory } = await start(C545, { device });
+      const purifier = accessory.getService(hap.Service.AirPurifier)!;
+      expect(await purifier.getCharacteristic(FilterLifeLevel).handleGetRequest()).toBe(expected);
+    });
+
+    it('is empty once the hours pass the period', async () => {
+      const { accessory } = await start({ ...C545, A21: '5000' }, { device: { modelFilterMaxPeriod: '9', userFilterMaxPeriod: '6' } });
+      const purifier = accessory.getService(hap.Service.AirPurifier)!;
+      expect(await purifier.getCharacteristic(FilterLifeLevel).handleGetRequest()).toBe(0);
+    });
+  });
+
   describe('C710', () => {
     const startC710 = (attributes: Record<string, string> = C710, options: SetupOptions = {}) =>
       start(attributes, { modelId: 'C710_US', modelName: 'C710', ...options });
@@ -238,8 +258,8 @@ describe('features from what the purifier reports', () => {
         expect(tile(accessory, 'childLock')!.getCharacteristic(On).value).toBe(true);
       });
 
-      it('locks and unlocks without a status request, and leaves the purifier off', async () => {
-        const { accessory, hapWrite } = await startC710({ ...C710, A02: '0' });
+      it('locks and unlocks without a status request', async () => {
+        const { accessory, hapWrite } = await startC710();
         const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
         expect(lock.value).toBe(false);
 
@@ -250,6 +270,17 @@ describe('features from what the purifier reports', () => {
 
         expect(winix.controlRequests()).toEqual(['A08:1', 'A08:0']);
         expect(winix.statusRequests()).toBe(0);
+      });
+
+      it('sends nothing and stays unlocked while the purifier is off', async () => {
+        const { accessory, hapWrite } = await startC710({ ...C710, A02: '0' });
+        const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
+
+        expect(await hapWrite(lock, true)).toBe(0);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lock.value).toBe(false);
+        expect(winix.controlRequests()).toEqual([]);
       });
 
       it('fails the HomeKit write when Winix rejects it', async () => {

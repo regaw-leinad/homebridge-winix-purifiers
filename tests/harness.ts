@@ -5,7 +5,7 @@ import { HomebridgeAPI } from 'homebridge/lib/api';
 import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
 import { IdentifierCache } from 'hap-nodejs/dist/lib/model/IdentifierCache';
 import { Characteristic, CharacteristicValue } from 'homebridge';
-import { WinixClient } from 'winix-api';
+import { WinixClient, WinixDevice } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
 import { WinixPlatformConfig } from '../src/config';
 import { DeviceLogger } from '../src/logger';
@@ -85,6 +85,7 @@ export interface SetupOptions {
   // Pass the accessory from an earlier setup to act as a Homebridge restart.
   accessory?: PlatformAccessory;
   catalogValues?: (modelId: string, attribute: string) => string[] | undefined;
+  device?: Partial<WinixDevice>;
 }
 
 export function newAccessory(): PlatformAccessory {
@@ -110,6 +111,7 @@ export async function setupAccessory(options: SetupOptions = {}) {
     modelName: options.modelName ?? 'C545',
     mcuVer: '1',
     wifiVer: '1',
+    ...options.device,
   };
   const accessory = options.accessory ?? newAccessory();
   accessory.context = { ...accessory.context, device: winixDevice } as never;

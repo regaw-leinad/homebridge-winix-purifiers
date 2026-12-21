@@ -10,11 +10,9 @@ import { DeviceLogger } from './logger';
 import { Device } from './device';
 import { debounce } from './debounce';
 
-/**
- * The maximum filter life in hours.
- * Winix only reports the first 6480 hours of usage, then stops counting 😑
- */
-const MAX_FILTER_HOURS = 6480;
+const DEFAULT_FILTER_LIFE_MONTHS = 9;
+// How the Winix app turns a filter period in months into hours.
+const FILTER_HOURS_PER_MONTH = 30 * 24;
 const DEFAULT_FILTER_LIFE_REPLACEMENT_PERCENTAGE = 10;
 // Winix rate limits each purifier's status requests.
 const MIN_POLL_INTERVAL_SECONDS = 90;
@@ -359,6 +357,14 @@ export class WinixPurifierAccessory {
   async setChildLock(state: CharacteristicValue): Promise<void> {
     const childLock = state ? ChildLock.On : ChildLock.Off;
     this.log.debug(`accessory:setChildLock(${state})`, childLock);
+
+    // Like the Winix app, the lock can't be changed while the purifier is off.
+    if (this.device.getState().power !== Power.On) {
+      // HomeKit applies the written value when this returns, so put the real one back after.
+      setTimeout(() => this.sendHomekitUpdate(), 0);
+      return;
+    }
+
     await this.device.setChildLock(childLock);
     this.sendHomekitUpdate();
   }
@@ -482,11 +488,20 @@ export class WinixPurifierAccessory {
       return 100;
     }
 
-    const remainingLife = Math.max(MAX_FILTER_HOURS - currentFilterHours, 0);
-    const remainingPercentage = Math.round((remainingLife / MAX_FILTER_HOURS) * 100);
+    const maxFilterHours = this.maxFilterHours();
+    const remainingLife = Math.max(maxFilterHours - currentFilterHours, 0);
+    const remainingPercentage = Math.round((remainingLife / maxFilterHours) * 100);
     this.log.debug('accessory:getFilterLifeLevel()', remainingPercentage);
 
     return remainingPercentage;
+  }
+
+  // Same as the Winix app: the model's filter period, or a shorter one set in the app.
+  private maxFilterHours(): number {
+    const { modelFilterMaxPeriod, userFilterMaxPeriod } = this.accessory.context.device;
+    const modelMonths = parseInt(modelFilterMaxPeriod ?? '', 10) || DEFAULT_FILTER_LIFE_MONTHS;
+    const userMonths = parseInt(userFilterMaxPeriod ?? '', 10) || modelMonths;
+    return Math.min(userMonths, modelMonths) * FILTER_HOURS_PER_MONTH;
   }
 
   getFilterChangeIndication(): CharacteristicValue {
