@@ -158,6 +158,13 @@
               "placeholder": "Auto Mode",
               "required": false
             },
+            "nameSleepSwitch": {
+              "type": "string",
+              "title": "Sleep Switch Name",
+              "description": "The display name of the Sleep switch",
+              "placeholder": "Sleep",
+              "required": false
+            },
             "nameDisplayLight": {
               "type": "string",
               "title": "Display Light Name",

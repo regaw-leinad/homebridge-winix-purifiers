@@ -147,7 +147,7 @@ export class WinixPurifierAccessory {
 
     this.airQuality = this.syncService(
       !!config.exposeAirQuality && reports(Attribute.AirQuality, Attribute.AQI),
-      this.ServiceType.AirQualitySensor, 'air-quality-sensor', override?.nameAirQuality ?? 'Air Quality',
+      this.ServiceType.AirQualitySensor, 'air-quality-sensor', override?.nameAirQualitySensor ?? 'Air Quality',
       service => {
         characteristics.get(service, this.Characteristic.AirQuality)
           .onGet(this.getAirQuality.bind(this));
@@ -160,7 +160,7 @@ export class WinixPurifierAccessory {
 
     this.plasmawave = this.syncService(
       !!config.exposePlasmawave && reports(Attribute.Plasmawave),
-      this.ServiceType.Switch, 'switch-plasmawave', override?.namePlasmawave ?? 'Plasmawave',
+      this.ServiceType.Switch, 'switch-plasmawave', override?.namePlasmawaveSwitch ?? 'Plasmawave',
       service => characteristics.get(service, this.Characteristic.On)
         .onGet(this.getPlasmawave.bind(this))
         .onSet(this.setPlasmawave.bind(this)),
@@ -168,7 +168,7 @@ export class WinixPurifierAccessory {
 
     this.ambientLight = this.syncService(
       !!config.exposeAmbientLight && reports(Attribute.AmbientLight),
-      this.ServiceType.LightSensor, 'light-sensor-ambient', override?.nameAmbientLight ?? 'Ambient Light',
+      this.ServiceType.LightSensor, 'light-sensor-ambient', override?.nameAmbientLightSensor ?? 'Ambient Light',
       service => characteristics.get(service, this.Characteristic.CurrentAmbientLightLevel)
         .onGet(this.getAmbientLight.bind(this)),
     );
@@ -205,7 +205,7 @@ export class WinixPurifierAccessory {
 
     this.sleepSwitch = this.syncService(
       !!config.exposeSleepSwitch,
-      this.ServiceType.Switch, 'switch-sleep', 'Sleep',
+      this.ServiceType.Switch, 'switch-sleep', override?.nameSleepSwitch ?? 'Sleep',
       service => characteristics.get(service, this.Characteristic.On)
         .onGet(this.getSleepSwitchState.bind(this))
         .onSet(this.setSleepSwitchState.bind(this)),

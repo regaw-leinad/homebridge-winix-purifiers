@@ -9,6 +9,7 @@ import { WinixPurifierAccessory } from '../src/accessory';
 import { ModelCatalog } from '../src/catalog';
 import { axios, FakeWinix, hap, newAccessory, setupAccessory, SetupOptions } from './harness';
 import catalogFixture from './fixtures/winix-catalog.json';
+import configSchema from '../config.schema.json';
 
 type CatalogModel = { modelName: string; attributes: Record<string, string> };
 const MODELS = catalogFixture as Record<string, CatalogModel>;
@@ -195,6 +196,22 @@ describe('features from what the purifier reports', () => {
     it('reads air quality from the gas sensor, not AQI', async () => {
       const { accessory } = await start({ ...C545, A05: '01', S07: '2.5' });
       expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.POOR);
+    });
+  });
+
+  describe('name overrides', () => {
+    const nameKeys = Object.keys(configSchema.schema.properties.deviceOverrides.items.properties)
+      .filter(key => key.startsWith('name') && key !== 'nameDevice');
+
+    it('applies every name the settings screen can save', async () => {
+      const override = Object.fromEntries(nameKeys.map(key => [key, `Custom ${key}`]));
+      const { accessory } = await start(C710, { modelId: 'C710_US', modelName: 'C710', override: { serialNumber: 'x', ...override } });
+
+      const tileNames = accessory.services.map(s => s.getCharacteristic(hap.Characteristic.Name).value);
+      expect(nameKeys).toHaveLength(7);
+      for (const key of nameKeys) {
+        expect(tileNames).toContain(`Custom ${key}`);
+      }
     });
   });
 

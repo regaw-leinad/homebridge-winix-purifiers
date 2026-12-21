@@ -7,7 +7,7 @@ import { IdentifierCache } from 'hap-nodejs/dist/lib/model/IdentifierCache';
 import { Characteristic, CharacteristicValue } from 'homebridge';
 import { WinixClient, WinixDevice } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
-import { WinixPlatformConfig } from '../src/config';
+import { DeviceOverride, WinixPlatformConfig } from '../src/config';
 import { DeviceLogger } from '../src/logger';
 import { WinixPurifierPlatform } from '../src/platform';
 
@@ -86,6 +86,7 @@ export interface SetupOptions {
   accessory?: PlatformAccessory;
   catalogValues?: (modelId: string, attribute: string) => string[] | undefined;
   device?: Partial<WinixDevice>;
+  override?: DeviceOverride;
 }
 
 export function newAccessory(): PlatformAccessory {
@@ -126,7 +127,7 @@ export async function setupAccessory(options: SetupOptions = {}) {
 
   // Hour-long interval keeps scheduled polls out of the way; the plugin's own resync polls still run.
   const config = { pollIntervalSeconds: 3600, ...options.config };
-  const handler = new WinixPurifierAccessory(platform, config, accessory as never, undefined, log);
+  const handler = new WinixPurifierAccessory(platform, config, accessory as never, options.override, log);
   await handler.initialize();
 
   hapAccessory._assignIDs(new IdentifierCache('AA:BB:CC:DD:EE:FF'));

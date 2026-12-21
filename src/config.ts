@@ -8,10 +8,11 @@ export interface DeviceOverride {
   deviceId: string;
   serialNumber?: string;
   nameDevice?: string;
-  nameAirQuality?: string;
-  nameAmbientLight?: string;
-  namePlasmawave?: string;
+  nameAirQualitySensor?: string;
+  nameAmbientLightSensor?: string;
+  namePlasmawaveSwitch?: string;
   nameAutoSwitch?: string;
+  nameSleepSwitch?: string;
   nameDisplayLight?: string;
   nameChildLock?: string;
 }
