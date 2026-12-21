@@ -60,8 +60,9 @@ export class Device {
   }
 
   apply(status: Partial<DeviceStatus>): void {
-    Object.assign(this.state, status);
-    Object.keys(status.attributes ?? {}).forEach(attribute => this.knownAttributes.add(attribute));
+    const attributes = { ...this.state.attributes, ...status.attributes };
+    Object.assign(this.state, status, { attributes });
+    Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
     this.hasReceivedData = true;
     this.reachable = true;
   }

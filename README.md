@@ -102,6 +102,8 @@ While not recommended, if manual setup is required, add the following to the `pl
       "exposeDisplayLight": false,
       "exposeChildLock": false,
       "filterReplacementIndicatorPercentage": 10,
+      "liveUpdates": true,
+      "liveReportIntervalSeconds": 300,
       "pollIntervalSeconds": 90,
       "deviceRefreshIntervalMinutes": 60,
       "auth": {
@@ -141,7 +143,9 @@ While not recommended, if manual setup is required, add the following to the `pl
 | `exposeDisplayLight`                       | `false`            | Whether to expose the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit.   |
 | `exposeChildLock`                          | `false`            | Whether to expose switches for Child Lock on/off, on purifiers with a child lock.                                        |
 | `filterReplacementIndicatorPercentage`     | `10`               | Percentage of filter life remaining to trigger a filter replacement alert.                                               |
-| `pollIntervalSeconds`                      | `90`               | Time, in seconds, for how often to poll the Winix API for device state updates. Minimum 90 (Winix rate limits each device). |
+| `liveUpdates`                              | `true`             | Receive changes from Winix as they happen, the way the Winix app does. Falls back to polling whenever the live connection is not working. |
+| `liveReportIntervalSeconds`                | `300`              | With live updates on, how often to ask each purifier for a full report, which keeps slow readings such as ambient light current. Minimum 60. |
+| `pollIntervalSeconds`                      | `90`               | Time, in seconds, for how often to poll the Winix API for device state updates when live updates are off or not working. Minimum 90 (Winix rate limits each device). |
 | `deviceRefreshIntervalMinutes`             | `60`               | Time, in minutes, for how often to poll Winix to refresh the device list.                                                |
 | `auth.username`                            | `""`               | Your Winix account username (email). This field is meant to be read-only in the UI.                                      |
 | `auth.password`                            | `""`               | Your Winix account password (encrypted). This field is meant to be read-only in the UI. See below for manual generation. |

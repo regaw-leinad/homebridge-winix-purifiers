@@ -104,6 +104,13 @@ describe('Device', () => {
       expect(device.getPower()).toBe(Power.On);
       expect(device.getFilterHours()).toBe(1234);
     });
+
+    it('should merge the raw attributes of a partial status into the ones it has', () => {
+      device.apply(mockStatus);
+      device.apply({ ambientLight: 20, attributes: { S14: '20' } });
+
+      expect(device.getState().attributes).toEqual({ ...mockStatus.attributes, S14: '20' });
+    });
   });
 
   describe('reachability', () => {

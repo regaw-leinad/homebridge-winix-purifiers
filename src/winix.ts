@@ -4,6 +4,7 @@ import {
   WinixAccount,
   WinixAuth,
   WinixAuthResponse,
+  WinixAwsCredentials,
   WinixDevice,
   WinixModelGroup,
 } from 'winix-api';
@@ -156,6 +157,22 @@ export class WinixHandler {
     }
 
     return devices;
+  }
+
+  async getAwsCredentials(): Promise<WinixAwsCredentials> {
+    if (!this.winix || !this.auth) {
+      throw new UnauthenticatedError();
+    }
+
+    try {
+      return await this.winix.getAwsCredentials();
+    } catch (e: unknown) {
+      if (!(e instanceof RefreshTokenExpiredError)) {
+        throw e;
+      }
+      await this.login(this.auth.username, this.auth.password);
+      return await this.winix.getAwsCredentials();
+    }
   }
 
   // No re-login on failure: the catalog is only labels, not worth competing with another session for.
