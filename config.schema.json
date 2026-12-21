@@ -43,6 +43,12 @@
         "type": "boolean",
         "default": false
       },
+      "exposeChildLock": {
+        "title": "Child Lock Switch",
+        "description": "Expose the Child Lock on/off switch, on purifiers that support it",
+        "type": "boolean",
+        "default": false
+      },
       "filterReplacementIndicatorPercentage": {
         "title": "Filter Replacement Indicator Percentage",
         "description": "Percentage of filter life remaining to trigger a filter replacement alert",
@@ -158,6 +164,13 @@
               "description": "The display name of the display light",
               "placeholder": "Display Light",
               "required": false
+            },
+            "nameChildLock": {
+              "type": "string",
+              "title": "Child Lock Switch Name",
+              "description": "The display name of the Child Lock switch",
+              "placeholder": "Child Lock",
+              "required": false
             }
           }
         }
@@ -179,6 +192,7 @@
         "exposeAutoSwitch",
         "exposeSleepSwitch",
         "exposeDisplayLight",
+        "exposeChildLock",
         "filterReplacementIndicatorPercentage",
         "pollIntervalSeconds",
         "deviceRefreshIntervalMinutes"

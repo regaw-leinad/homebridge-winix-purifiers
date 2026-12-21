@@ -13,6 +13,7 @@ export interface DeviceOverride {
   namePlasmawave?: string;
   nameAutoSwitch?: string;
   nameDisplayLight?: string;
+  nameChildLock?: string;
 }
 
 export interface WinixPlatformConfig {
@@ -23,6 +24,7 @@ export interface WinixPlatformConfig {
   exposeAutoSwitch?: boolean;
   exposeSleepSwitch?: boolean;
   exposeDisplayLight?: boolean;
+  exposeChildLock?: boolean;
   filterReplacementIndicatorPercentage?: number;
   pollIntervalSeconds?: number;
   deviceRefreshIntervalMinutes?: number;

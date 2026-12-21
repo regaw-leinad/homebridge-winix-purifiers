@@ -27,21 +27,21 @@ const TILES_BEFORE_DETECTION = {
   exposeAutoSwitch: true,
   exposeSleepSwitch: true,
 };
-const EVERYTHING = { ...TILES_BEFORE_DETECTION, exposeDisplayLight: true };
+const EVERYTHING = { ...TILES_BEFORE_DETECTION, exposeDisplayLight: true, exposeChildLock: true };
 
-const { AirQuality, Brightness, LockPhysicalControls, On, PM2_5Density } = hap.Characteristic;
+const { AirQuality, Brightness, On, PM2_5Density } = hap.Characteristic;
 const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
   airQuality: [hap.Service.AirQualitySensor, 'air-quality-sensor'],
   plasmawave: [hap.Service.Switch, 'switch-plasmawave'],
   ambientLight: [hap.Service.LightSensor, 'light-sensor-ambient'],
   displayLight: [hap.Service.Lightbulb, 'light-display'],
+  childLock: [hap.Service.Switch, 'switch-child-lock'],
   autoSwitch: [hap.Service.Switch, 'switch-auto'],
   sleepSwitch: [hap.Service.Switch, 'switch-sleep'],
 };
 
 const tile = (accessory: PlatformAccessory, name: keyof typeof TILES) => accessory.getServiceById(...TILES[name]);
 const tiles = (accessory: PlatformAccessory) => Object.keys(TILES).filter(name => tile(accessory, name));
-const purifier = (accessory: PlatformAccessory) => accessory.getService(hap.Service.AirPurifier)!;
 
 function catalogGroups(): WinixModelGroup[] {
   return Object.entries(MODELS).map(([modelId, model]) => ({
@@ -119,7 +119,7 @@ describe('features from what the purifier reports', () => {
       expect(!!tile(accessory, 'plasmawave')).toBe(listed('A07'));
       expect(!!tile(accessory, 'ambientLight')).toBe(listed('S14'));
       expect(!!tile(accessory, 'displayLight')).toBe(listed('A16'));
-      expect(purifier(accessory).testCharacteristic(LockPhysicalControls)).toBe(listed('A08'));
+      expect(!!tile(accessory, 'childLock')).toBe(listed('A08'));
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(listed('S04'));
     });
 
@@ -189,7 +189,6 @@ describe('features from what the purifier reports', () => {
       const { accessory } = await start(C545);
 
       expect(tiles(accessory)).toEqual(['airQuality', 'plasmawave', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
-      expect(purifier(accessory).testCharacteristic(LockPhysicalControls)).toBe(false);
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(false);
     });
 
@@ -228,19 +227,25 @@ describe('features from what the purifier reports', () => {
       expect(tile(accessory, 'airQuality')!.getCharacteristic(PM2_5Density).value).toBe(5);
     });
 
-    it('has no display light unless it is switched on in the config', async () => {
+    it('has no display light or child lock unless they are switched on in the config', async () => {
       const { accessory } = await startC710(C710, { config: TILES_BEFORE_DETECTION });
-      expect(tile(accessory, 'displayLight')).toBeUndefined();
+      expect(tiles(accessory)).toEqual(['airQuality', 'plasmawave', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
     });
 
     describe('child lock', () => {
-      it('locks and unlocks without a status request', async () => {
-        const { accessory, hapWrite } = await startC710();
-        const lock = purifier(accessory).getCharacteristic(LockPhysicalControls);
-        expect(lock.value).toBe(LockPhysicalControls.CONTROL_LOCK_DISABLED);
+      it('shows the lock state', async () => {
+        const { accessory } = await startC710({ ...C710, A08: '1' });
+        expect(tile(accessory, 'childLock')!.getCharacteristic(On).value).toBe(true);
+      });
 
-        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_ENABLED)).toBe(0);
-        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_DISABLED)).toBe(0);
+      it('locks and unlocks without a status request, and leaves the purifier off', async () => {
+        const { accessory, hapWrite } = await startC710({ ...C710, A02: '0' });
+        const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
+        expect(lock.value).toBe(false);
+
+        expect(await hapWrite(lock, true)).toBe(0);
+        expect(lock.value).toBe(true);
+        expect(await hapWrite(lock, false)).toBe(0);
         await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual(['A08:1', 'A08:0']);
@@ -250,9 +255,9 @@ describe('features from what the purifier reports', () => {
       it('fails the HomeKit write when Winix rejects it', async () => {
         const { accessory, hapWrite } = await startC710();
         winix.failControl.A08 = 503;
-        const lock = purifier(accessory).getCharacteristic(LockPhysicalControls);
+        const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
 
-        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_ENABLED)).not.toBe(0);
+        expect(await hapWrite(lock, true)).not.toBe(0);
       });
     });
 

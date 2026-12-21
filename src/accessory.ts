@@ -37,6 +37,7 @@ export class WinixPurifierAccessory {
   private plasmawave?: Service;
   private ambientLight?: Service;
   private displayLight?: Service;
+  private childLock?: Service;
   private autoSwitch?: Service;
   private sleepSwitch?: Service;
 
@@ -146,12 +147,6 @@ export class WinixPurifierAccessory {
     this.servicesInUse.add(this.purifier);
     this.servicesInUse.add(this.purifierInfo);
 
-    if (this.device.has(Attribute.ChildLock)) {
-      characteristics.get(this.purifier, this.Characteristic.LockPhysicalControls)
-        .onGet(this.getChildLock.bind(this))
-        .onSet(this.setChildLock.bind(this));
-    }
-
     this.airQuality = this.syncService(
       !!config.exposeAirQuality && reports(Attribute.AirQuality, Attribute.AQI),
       this.ServiceType.AirQualitySensor, 'air-quality-sensor', override?.nameAirQuality ?? 'Air Quality',
@@ -191,6 +186,15 @@ export class WinixPurifierAccessory {
           .onGet(this.getDisplayLightBrightness.bind(this))
           .onSet(this.setDisplayLightBrightness.bind(this));
       },
+    );
+
+    // A switch, since the Home app doesn't show the purifier's own LockPhysicalControls.
+    this.childLock = this.syncService(
+      !!config.exposeChildLock && this.device.has(Attribute.ChildLock),
+      this.ServiceType.Switch, 'switch-child-lock', override?.nameChildLock ?? 'Child Lock',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getChildLock.bind(this))
+        .onSet(this.setChildLock.bind(this)),
     );
 
     this.autoSwitch = this.syncService(
@@ -349,11 +353,11 @@ export class WinixPurifierAccessory {
 
   getChildLock(): CharacteristicValue {
     this.ensureReachable();
-    return this.toLockPhysicalControls(this.device.getState().childLock);
+    return this.device.getState().childLock === ChildLock.On;
   }
 
   async setChildLock(state: CharacteristicValue): Promise<void> {
-    const childLock = state === this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED ? ChildLock.On : ChildLock.Off;
+    const childLock = state ? ChildLock.On : ChildLock.Off;
     this.log.debug(`accessory:setChildLock(${state})`, childLock);
     await this.device.setChildLock(childLock);
     this.sendHomekitUpdate();
@@ -525,8 +529,8 @@ export class WinixPurifierAccessory {
     this.purifier.updateCharacteristic(this.Characteristic.TargetAirPurifierState, this.toTargetState(mode));
     this.purifier.updateCharacteristic(this.Characteristic.RotationSpeed, power === Power.Off ? 0 : this.toRotationSpeed(airflow));
 
-    if (this.device.has(Attribute.ChildLock)) {
-      this.purifier.updateCharacteristic(this.Characteristic.LockPhysicalControls, this.toLockPhysicalControls(state.childLock));
+    if (this.childLock !== undefined) {
+      this.childLock.updateCharacteristic(this.Characteristic.On, state.childLock === ChildLock.On);
     }
 
     if (this.airQuality !== undefined) {
@@ -645,12 +649,6 @@ export class WinixPurifierAccessory {
       default:
         return this.Characteristic.AirQuality.UNKNOWN;
     }
-  }
-
-  private toLockPhysicalControls(childLock: ChildLock | undefined): CharacteristicValue {
-    return childLock === ChildLock.On
-      ? this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED
-      : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED;
   }
 
   private isDisplayLightOn({ power, brightness }: { power: Power; brightness?: Brightness }): boolean {

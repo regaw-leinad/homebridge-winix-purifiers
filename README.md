@@ -27,8 +27,8 @@
 
 - **Dynamic Device Discovery**: Automatically discovers and configures Winix purifiers linked to your account.
 - **Control**: Power on/off, switch between sleep/auto/manual modes, and adjust airflow speed.
-- **Customization**: Optionally expose Air Quality, Ambient Light, Plasmawave, Auto Mode, Sleep Mode, and the Display
-  Light to HomeKit.
+- **Customization**: Optionally expose Air Quality, Ambient Light, Plasmawave, Auto Mode, Sleep Mode, Child Lock, and the
+  Display Light to HomeKit.
 - **Works With Your Model**: Each purifier gets the features it reports to Winix, so there is no model list to keep up.
 - **Filter Management**: Exposes the remaining filter life and provides an alert when it's time to change the filter,
   configurable to trigger at a specified percentage of remaining filter life.
@@ -52,7 +52,7 @@ reports and sets up only the features that purifier has:
 | Plasmawave          | Plasmawave switch (`exposePlasmawave`).                                           |
 | Ambient light       | Ambient light sensor (`exposeAmbientLight`).                                      |
 | Display brightness  | Dimmable light for the display (`exposeDisplayLight`).                            |
-| Child lock          | "Lock Physical Controls" in the purifier's settings in the Home app.              |
+| Child lock          | Child Lock switch (`exposeChildLock`).                                            |
 
 A feature switched on in the config is skipped on purifiers that don't have it.
 
@@ -100,6 +100,7 @@ While not recommended, if manual setup is required, add the following to the `pl
       "exposeAutoSwitch": false,
       "exposeSleepSwitch": false,
       "exposeDisplayLight": false,
+      "exposeChildLock": false,
       "filterReplacementIndicatorPercentage": 10,
       "pollIntervalSeconds": 90,
       "deviceRefreshIntervalMinutes": 60,
@@ -138,6 +139,7 @@ While not recommended, if manual setup is required, add the following to the `pl
 | `exposeAutoSwitch`                         | `false`            | Whether to expose switches for Auto mode on/off.                                                                         |
 | `exposeSleepSwitch`                        | `false`            | Whether to expose switches for Sleep mode on/off.                                                                        |
 | `exposeDisplayLight`                       | `false`            | Whether to expose the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit.   |
+| `exposeChildLock`                          | `false`            | Whether to expose switches for Child Lock on/off, on purifiers with a child lock.                                        |
 | `filterReplacementIndicatorPercentage`     | `10`               | Percentage of filter life remaining to trigger a filter replacement alert.                                               |
 | `pollIntervalSeconds`                      | `90`               | Time, in seconds, for how often to poll the Winix API for device state updates. Minimum 90 (Winix rate limits each device). |
 | `deviceRefreshIntervalMinutes`             | `60`               | Time, in minutes, for how often to poll Winix to refresh the device list.                                                |
@@ -153,6 +155,7 @@ While not recommended, if manual setup is required, add the following to the `pl
 | `deviceOverrides[].nameAutoSwitch`         | `"Auto Mode"`      | The display name of the Auto switch. Optional.                                                                           |
 | `deviceOverrides[].nameSleepSwitch`        | `"Sleep"`          | The display name of the Sleep switch. Optional.                                                                          |
 | `deviceOverrides[].nameDisplayLight`       | `"Display Light"`  | The display name of the display light. Optional.                                                                         |
+| `deviceOverrides[].nameChildLock`          | `"Child Lock"`     | The display name of the Child Lock switch. Optional.                                                                     |
 | `platform`                                 | `"WinixPurifiers"` | Must always be `"WinixPurifiers"` in order for the plugin to load this config.                                           |
 
 </details>
