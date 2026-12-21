@@ -252,6 +252,40 @@ describe('WinixHandler', () => {
     });
   });
 
+  describe('getAwsCredentials', () => {
+    const credentials = { accessKeyId: 'key', secretAccessKey: 'secret', sessionToken: 'token', expiresAt: 1 };
+
+    it('should throw UnauthenticatedError if not logged in', async () => {
+      await expect(handler.getAwsCredentials()).rejects.toThrow(UnauthenticatedError);
+    });
+
+    it('should return the credentials from the account', async () => {
+      handler['auth'] = mockAuth;
+      handler['winix'] = { getAwsCredentials: vi.fn().mockResolvedValue(credentials) } as unknown as WinixAccount;
+
+      expect(await handler.getAwsCredentials()).toEqual(credentials);
+    });
+
+    it('should log in again when the refresh token has expired', async () => {
+      handler['auth'] = mockAuth;
+      const getAwsCredentials = vi.fn().mockRejectedValueOnce(new RefreshTokenExpiredError()).mockResolvedValue(credentials);
+      handler['winix'] = { getAwsCredentials } as unknown as WinixAccount;
+      vi.spyOn(handler, 'login').mockResolvedValue(mockAuth);
+
+      expect(await handler.getAwsCredentials()).toEqual(credentials);
+      expect(handler.login).toHaveBeenCalledWith(mockAuth.username, mockAuth.password);
+    });
+
+    it('should pass on other errors without logging in', async () => {
+      handler['auth'] = mockAuth;
+      handler['winix'] = { getAwsCredentials: vi.fn().mockRejectedValue(new Error('cognito down')) } as unknown as WinixAccount;
+      vi.spyOn(handler, 'login').mockResolvedValue(mockAuth);
+
+      await expect(handler.getAwsCredentials()).rejects.toThrow('cognito down');
+      expect(handler.login).not.toHaveBeenCalled();
+    });
+  });
+
   describe('setRefreshToken', () => {
     it('should write the refresh token to file', async () => {
       vi.spyOn(handler as never, 'ensureDirectoryExists').mockResolvedValue(undefined);

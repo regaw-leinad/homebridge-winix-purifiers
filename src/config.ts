@@ -27,6 +27,8 @@ export interface WinixPlatformConfig {
   exposeDisplayLight?: boolean;
   exposeChildLock?: boolean;
   filterReplacementIndicatorPercentage?: number;
+  liveUpdates?: boolean;
+  liveReportIntervalSeconds?: number;
   pollIntervalSeconds?: number;
   deviceRefreshIntervalMinutes?: number;
   deviceOverrides?: DeviceOverride[];

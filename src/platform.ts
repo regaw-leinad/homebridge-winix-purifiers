@@ -15,16 +15,21 @@ import path from 'node:path';
 import { ENCRYPTION_KEY, PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { WinixPurifierAccessory } from './accessory';
-import { WinixClient, WinixDevice } from 'winix-api';
+import { WinixClient, WinixDevice, WinixEventStream } from 'winix-api';
 import { DeviceLogger } from './logger';
 import { assertError } from './errors';
 import { decrypt } from './encryption';
 import { StatusSource } from './status/status-source';
 import { PollingStatusSource } from './status/polling-status-source';
 import { pollingSettings } from './status/polling-settings';
+import { LiveStatusSource } from './status/live-status-source';
+import { liveSettings } from './status/live-settings';
+import { DEFAULT_FAILOVER_SETTINGS, FailoverStatusSource } from './status/failover-status-source';
+import { loadInstallId } from './status/install-id';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
 const CATALOG_FILE_NAME = 'model-catalog.json';
+const INSTALL_ID_FILE_NAME = 'install-id';
 
 export interface DeviceContext extends UnknownContext {
   device: WinixDevice;
@@ -95,7 +100,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     }
 
     this.client = new WinixClient(this.winix.getIdentityId());
-    this.statusSource = new PollingStatusSource(this.client, pollingSettings(this.config, this.log));
+    this.statusSource = await this.createStatusSource();
     await this.statusSource.start(available => this.log.debug('Status source available:', available));
 
     await this.catalog.load();
@@ -105,6 +110,18 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     // refresh devices on the configured interval
     const refreshIntervalMs = (this.config.deviceRefreshIntervalMinutes ?? DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES) * 60 * 1000;
     setInterval(async () => await this.discoverDevices(), refreshIntervalMs);
+  }
+
+  private async createStatusSource(): Promise<StatusSource> {
+    const polling = new PollingStatusSource(this.client, pollingSettings(this.config, this.log));
+    if (this.config.liveUpdates === false) {
+      return polling;
+    }
+
+    const installIdPath = path.join(this.api.user.storagePath(), STORAGE_DIRECTORY_NAME, INSTALL_ID_FILE_NAME);
+    const stream = new WinixEventStream(this.winix, { clientInstanceId: await loadInstallId(installIdPath) });
+    const live = new LiveStatusSource(stream, this.client, liveSettings(this.config, this.log), this.log);
+    return new FailoverStatusSource([live, polling], DEFAULT_FAILOVER_SETTINGS, this.log);
   }
 
   async discoverDevices(): Promise<void> {
