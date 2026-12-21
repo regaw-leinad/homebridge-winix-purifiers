@@ -37,6 +37,12 @@
         "type": "boolean",
         "default": false
       },
+      "exposeDisplayLight": {
+        "title": "Display Light",
+        "description": "Expose the display as a dimmable light, on purifiers that support it",
+        "type": "boolean",
+        "default": false
+      },
       "filterReplacementIndicatorPercentage": {
         "title": "Filter Replacement Indicator Percentage",
         "description": "Percentage of filter life remaining to trigger a filter replacement alert",
@@ -145,6 +151,13 @@
               "description": "The display name of the Auto switch",
               "placeholder": "Auto Mode",
               "required": false
+            },
+            "nameDisplayLight": {
+              "type": "string",
+              "title": "Display Light Name",
+              "description": "The display name of the display light",
+              "placeholder": "Display Light",
+              "required": false
             }
           }
         }
@@ -165,6 +178,7 @@
         "exposePlasmawave",
         "exposeAutoSwitch",
         "exposeSleepSwitch",
+        "exposeDisplayLight",
         "filterReplacementIndicatorPercentage",
         "pollIntervalSeconds",
         "deviceRefreshIntervalMinutes"

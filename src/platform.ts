@@ -9,7 +9,9 @@ import {
   PlatformConfig,
   UnknownContext,
 } from 'homebridge';
-import { NotConfiguredError, UnauthenticatedError, WinixHandler } from './winix';
+import { NotConfiguredError, STORAGE_DIRECTORY_NAME, UnauthenticatedError, WinixHandler } from './winix';
+import { ModelCatalog } from './catalog';
+import path from 'node:path';
 import { ENCRYPTION_KEY, PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { WinixPurifierAccessory } from './accessory';
@@ -19,9 +21,11 @@ import { assertError } from './errors';
 import { decrypt } from './encryption';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
+const CATALOG_FILE_NAME = 'model-catalog.json';
 
 export interface DeviceContext extends UnknownContext {
   device: WinixDevice;
+  attributes?: string[];
 }
 
 export class WinixPurifierPlatform implements DynamicPlatformPlugin {
@@ -35,6 +39,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   private readonly handlers: Map<string, WinixPurifierAccessory>;
   private readonly deviceOverrides: Map<string, DeviceOverride>;
   client!: WinixClient;
+  readonly catalog: ModelCatalog;
   private winix: WinixHandler;
 
   constructor(
@@ -48,6 +53,11 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     this.deviceOverrides = (this.config.deviceOverrides ?? [])
       .reduce((m, o) => m.set(o.deviceId, o), new Map<string, DeviceOverride>());
     this.winix = new WinixHandler(api.user.storagePath(), ENCRYPTION_KEY);
+    this.catalog = new ModelCatalog(
+      path.join(api.user.storagePath(), STORAGE_DIRECTORY_NAME, CATALOG_FILE_NAME),
+      () => this.winix.getModelCatalog(),
+      log,
+    );
 
     this.api.on(APIEvent.DID_FINISH_LAUNCHING, this.onFinishLaunching.bind(this));
   }
@@ -82,7 +92,9 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
 
     this.client = new WinixClient(this.winix.getIdentityId());
 
+    await this.catalog.load();
     await this.discoverDevices();
+    this.catalog.startRefreshing();
 
     // refresh devices on the configured interval
     const refreshIntervalMs = (this.config.deviceRefreshIntervalMinutes ?? DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES) * 60 * 1000;
@@ -148,15 +160,29 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   }
 
   private async createNewAccessoryHandler(accessory: PlatformAccessory<DeviceContext>): Promise<WinixPurifierAccessory> {
-    // 🫣 suppress warning message about adding characteristics which aren't required / optional, since it isn't accurate
-    this.suppressCharacteristicWarnings(accessory);
     const deviceOverride = this.deviceOverrides.get(accessory.context.device.deviceId);
     const log = new DeviceLogger(this.log, accessory.context.device);
-    const handler = new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log);
-    this.unsuppressCharacteristicWarnings(accessory);
+    const handler = this.withoutCharacteristicWarnings(
+      accessory,
+      () => new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log),
+    );
 
     await handler.initialize();
     return handler;
+  }
+
+  saveAccessory(accessory: PlatformAccessory<DeviceContext>): void {
+    this.api.updatePlatformAccessories([accessory]);
+  }
+
+  // 🫣 suppress warning message about adding characteristics which aren't required / optional, since it isn't accurate
+  withoutCharacteristicWarnings<T>(accessory: PlatformAccessory<DeviceContext>, fn: () => T): T {
+    this.suppressCharacteristicWarnings(accessory);
+    try {
+      return fn();
+    } finally {
+      this.unsuppressCharacteristicWarnings(accessory);
+    }
   }
 
   private removeOldDevices(discoveredUUIDs: Set<string>): void {

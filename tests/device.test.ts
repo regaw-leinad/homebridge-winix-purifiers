@@ -64,6 +64,7 @@ const mockStatus = {
   plasmawave: Plasmawave.On,
   ambientLight: 150,
   filterHours: 1234,
+  attributes: { A02: '1', A03: '01', A04: '01', A05: '01', A07: '1', A21: '1234', S07: '1.0', S08: '92', S14: '150' },
 };
 
 describe('Device', () => {
@@ -386,6 +387,7 @@ describe('Device', () => {
       mode: Mode.Auto,
       airflow: Airflow.Low,
       filterHours: 500,
+      attributes: { A02: '1', A03: '01', A04: '01', A21: '500' },
     };
 
     describe('initialFetch with missing optional fields', () => {

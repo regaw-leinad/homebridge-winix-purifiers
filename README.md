@@ -27,8 +27,9 @@
 
 - **Dynamic Device Discovery**: Automatically discovers and configures Winix purifiers linked to your account.
 - **Control**: Power on/off, switch between sleep/auto/manual modes, and adjust airflow speed.
-- **Customization**: Optionally expose Air Quality, Ambient Light, Plasmawave, Auto Mode, and Sleep Mode switches to
-  HomeKit.
+- **Customization**: Optionally expose Air Quality, Ambient Light, Plasmawave, Auto Mode, Sleep Mode, and the Display
+  Light to HomeKit.
+- **Works With Your Model**: Each purifier gets the features it reports to Winix, so there is no model list to keep up.
 - **Filter Management**: Exposes the remaining filter life and provides an alert when it's time to change the filter,
   configurable to trigger at a specified percentage of remaining filter life.
 - **Efficiency**: Polls the Winix API in the background on a configurable interval to minimize requests and keep state fresh.
@@ -41,13 +42,19 @@
 
 ## Device Support
 
-This plugin officially supports the following Winix air purifiers:
+Any Wi-Fi Winix air purifier that works with the Winix Smart app should work. The plugin reads what each purifier
+reports and sets up only the features that purifier has:
 
-* C545
-* C610
-* C909
+| The purifier has    | In HomeKit                                                                        |
+|---------------------|-----------------------------------------------------------------------------------|
+| Power, mode, speed  | The air purifier, with Auto/Manual and fan speed.                                 |
+| Air quality         | Air quality sensor (`exposeAirQuality`), with PM2.5 when the purifier measures it. |
+| Plasmawave          | Plasmawave switch (`exposePlasmawave`).                                           |
+| Ambient light       | Ambient light sensor (`exposeAmbientLight`).                                      |
+| Display brightness  | Dimmable light for the display (`exposeDisplayLight`).                            |
+| Child lock          | "Lock Physical Controls" in the purifier's settings in the Home app.              |
 
-While other models aren't explicitly blocked, they're not yet officially supported and may not work as expected.
+A feature switched on in the config is skipped on purifiers that don't have it.
 
 ## Configuration
 
@@ -92,6 +99,7 @@ While not recommended, if manual setup is required, add the following to the `pl
       "exposePlasmawave": false,
       "exposeAutoSwitch": false,
       "exposeSleepSwitch": false,
+      "exposeDisplayLight": false,
       "filterReplacementIndicatorPercentage": 10,
       "pollIntervalSeconds": 90,
       "deviceRefreshIntervalMinutes": 60,
@@ -129,6 +137,7 @@ While not recommended, if manual setup is required, add the following to the `pl
 | `exposePlasmawave`                         | `false`            | Whether to expose switches for Plasmawave on/off.                                                                        |
 | `exposeAutoSwitch`                         | `false`            | Whether to expose switches for Auto mode on/off.                                                                         |
 | `exposeSleepSwitch`                        | `false`            | Whether to expose switches for Sleep mode on/off.                                                                        |
+| `exposeDisplayLight`                       | `false`            | Whether to expose the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit.   |
 | `filterReplacementIndicatorPercentage`     | `10`               | Percentage of filter life remaining to trigger a filter replacement alert.                                               |
 | `pollIntervalSeconds`                      | `90`               | Time, in seconds, for how often to poll the Winix API for device state updates. Minimum 90 (Winix rate limits each device). |
 | `deviceRefreshIntervalMinutes`             | `60`               | Time, in minutes, for how often to poll Winix to refresh the device list.                                                |
@@ -143,6 +152,7 @@ While not recommended, if manual setup is required, add the following to the `pl
 | `deviceOverrides[].namePlasmawaveSwitch`   | `"Plasmawave"`     | The display name of the Plasmawave switch. Optional.                                                                     |
 | `deviceOverrides[].nameAutoSwitch`         | `"Auto Mode"`      | The display name of the Auto switch. Optional.                                                                           |
 | `deviceOverrides[].nameSleepSwitch`        | `"Sleep"`          | The display name of the Sleep switch. Optional.                                                                          |
+| `deviceOverrides[].nameDisplayLight`       | `"Display Light"`  | The display name of the display light. Optional.                                                                         |
 | `platform`                                 | `"WinixPurifiers"` | Must always be `"WinixPurifiers"` in order for the plugin to load this config.                                           |
 
 </details>

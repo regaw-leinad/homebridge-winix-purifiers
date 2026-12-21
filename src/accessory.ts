@@ -1,5 +1,8 @@
-import { CharacteristicValue, HAPStatus, PlatformAccessory, Service } from 'homebridge';
-import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError } from 'winix-api';
+import { CharacteristicValue, HAPStatus, PlatformAccessory, Service, WithUUID } from 'homebridge';
+import {
+  Airflow, Attribute, Brightness, ChildLock, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError,
+} from 'winix-api';
+import { airQualityLevel, AirQualityLevel } from './air-quality';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
@@ -16,6 +19,8 @@ const DEFAULT_FILTER_LIFE_REPLACEMENT_PERCENTAGE = 10;
 // Winix rate limits each purifier's status requests.
 const MIN_POLL_INTERVAL_SECONDS = 90;
 const MIN_AMBIENT_LIGHT = 0.0001;
+// HomeKit sends On and Brightness as separate writes when a light is turned on with the slider.
+const DISPLAY_LIGHT_BATCH_MS = 250;
 
 export class WinixPurifierAccessory {
 
@@ -24,14 +29,22 @@ export class WinixPurifierAccessory {
 
   readonly device: Device;
   private readonly servicesInUse: Set<Service>;
+  private readonly characteristics: CharacteristicManager;
 
   private readonly purifier: Service;
   private readonly purifierInfo: Service;
-  private readonly airQuality?: Service;
-  private readonly plasmawave?: Service;
-  private readonly ambientLight?: Service;
-  private readonly autoSwitch?: Service;
-  private readonly sleepSwitch?: Service;
+  private airQuality?: Service;
+  private plasmawave?: Service;
+  private ambientLight?: Service;
+  private displayLight?: Service;
+  private autoSwitch?: Service;
+  private sleepSwitch?: Service;
+
+  private pendingDisplayLight: { on?: boolean; brightness?: number } = {};
+  private lastDisplayBrightness = Brightness.High;
+  private readonly applyDisplayLightSoon = debounce<void>(
+    () => this.applyDisplayLight(), DISPLAY_LIGHT_BATCH_MS, e => this.onDisplayLightError(e),
+  );
 
   constructor(
     private readonly platform: WinixPurifierPlatform,
@@ -48,17 +61,13 @@ export class WinixPurifierAccessory {
       this.log.info(`Poll interval raised from ${configuredSeconds}s to ${effectiveSeconds}s, the minimum that stays under Winix's rate limit`);
     }
     const pollIntervalMs = effectiveSeconds * 1000;
-    this.device = new Device(deviceId, pollIntervalMs, this.log, this.platform.client);
+    this.device = new Device(deviceId, pollIntervalMs, this.log, this.platform.client, accessory.context.attributes);
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
     const deviceName = override?.nameDevice ?? deviceAlias;
-    const airQualityName = override?.nameAirQuality ?? 'Air Quality';
-    const plasmawaveName = override?.namePlasmawave ?? 'Plasmawave';
-    const ambientLightName = override?.nameAmbientLight ?? 'Ambient Light';
-    const autoSwitchName = override?.nameAutoSwitch ?? 'Auto Mode';
 
-    const characteristics = new CharacteristicManager(platform, log);
+    const characteristics = this.characteristics = new CharacteristicManager(platform, log);
 
     // Create services
     this.purifier = accessory.getService(this.ServiceType.AirPurifier) ||
@@ -95,66 +104,131 @@ export class WinixPurifierAccessory {
     characteristics.get(this.purifierInfo, this.Characteristic.Model)
       .onGet(() => accessory.context.device.modelName);
 
-    if (config.exposeAirQuality) {
-      this.airQuality = accessory.getServiceById(this.ServiceType.AirQualitySensor, 'air-quality-sensor') ||
-        accessory.addService(this.ServiceType.AirQualitySensor, airQualityName, 'air-quality-sensor');
-      this.servicesInUse.add(this.airQuality);
-      characteristics.set(this.airQuality, this.Characteristic.Name, airQualityName);
-      characteristics.set(this.airQuality, this.Characteristic.ConfiguredName, airQualityName);
-      characteristics.get(this.airQuality, this.Characteristic.AirQuality)
-        .onGet(this.getAirQuality.bind(this));
-    }
-
-    if (config.exposePlasmawave) {
-      this.plasmawave = accessory.getServiceById(this.ServiceType.Switch, 'switch-plasmawave') ||
-        accessory.addService(this.ServiceType.Switch, plasmawaveName, 'switch-plasmawave');
-      this.servicesInUse.add(this.plasmawave);
-      characteristics.set(this.plasmawave, this.Characteristic.Name, plasmawaveName);
-      characteristics.set(this.plasmawave, this.Characteristic.ConfiguredName, plasmawaveName);
-      characteristics.get(this.plasmawave, this.Characteristic.On)
-        .onGet(this.getPlasmawave.bind(this))
-        .onSet(this.setPlasmawave.bind(this));
-    }
-
-    if (config.exposeAmbientLight) {
-      this.ambientLight = accessory.getServiceById(this.ServiceType.LightSensor, 'light-sensor-ambient') ||
-        accessory.addService(this.ServiceType.LightSensor, ambientLightName, 'light-sensor-ambient');
-      this.servicesInUse.add(this.ambientLight);
-      characteristics.set(this.ambientLight, this.Characteristic.Name, ambientLightName);
-      characteristics.set(this.ambientLight, this.Characteristic.ConfiguredName, ambientLightName);
-      characteristics.get(this.ambientLight, this.Characteristic.CurrentAmbientLightLevel)
-        .onGet(this.getAmbientLight.bind(this));
-    }
-
-    if (config.exposeAutoSwitch) {
-      this.autoSwitch = accessory.getServiceById(this.ServiceType.Switch, 'switch-auto') ||
-        accessory.addService(this.ServiceType.Switch, autoSwitchName, 'switch-auto');
-      this.servicesInUse.add(this.autoSwitch);
-      characteristics.set(this.autoSwitch, this.Characteristic.Name, autoSwitchName);
-      characteristics.set(this.autoSwitch, this.Characteristic.ConfiguredName, autoSwitchName);
-      characteristics.get(this.autoSwitch, this.Characteristic.On)
-        .onGet(this.getAutoSwitchState.bind(this))
-        .onSet(this.setAutoSwitchState.bind(this));
-    }
-
-    if (config.exposeSleepSwitch) {
-      this.sleepSwitch = accessory.getServiceById(this.ServiceType.Switch, 'switch-sleep') ||
-        accessory.addService(this.ServiceType.Switch, 'Sleep', 'switch-sleep');
-      this.servicesInUse.add(this.sleepSwitch);
-      characteristics.set(this.sleepSwitch, this.Characteristic.Name, 'Sleep');
-      characteristics.set(this.sleepSwitch, this.Characteristic.ConfiguredName, 'Sleep');
-      characteristics.get(this.sleepSwitch, this.Characteristic.On)
-        .onGet(this.getSleepSwitchState.bind(this))
-        .onSet(this.setSleepSwitchState.bind(this));
-    }
-
-    this.pruneUnusedServices();
+    this.syncServices();
   }
 
   async initialize(): Promise<void> {
     await this.device.initialFetch();
+    this.onDeviceUpdate();
+    this.device.startPolling(() => this.onDeviceUpdate());
+  }
+
+  private onDeviceUpdate(): void {
+    this.rememberAttributes();
     this.sendHomekitUpdate();
-    this.device.startPolling(() => this.sendHomekitUpdate());
+  }
+
+  /**
+   * Save the attributes the purifier reports, so its tiles are known at the next start even if Winix isn't answering.
+   */
+  private rememberAttributes(): void {
+    const attributes = this.device.getKnownAttributes();
+    if (attributes.length === (this.accessory.context.attributes ?? []).length) {
+      return;
+    }
+
+    this.log.debug('accessory:rememberAttributes()', attributes.join(','));
+    this.accessory.context.attributes = attributes;
+    this.platform.saveAccessory(this.accessory);
+    this.platform.withoutCharacteristicWarnings(this.accessory, () => this.syncServices());
+  }
+
+  /**
+   * Create the services this purifier supports and the config asks for, and remove the rest.
+   */
+  private syncServices(): void {
+    const { config, override, characteristics } = this;
+    // Until the purifier has reported its attributes, keep the tiles that don't depend on detection.
+    const attributesKnown = this.device.knowsAttributes();
+    const reports = (...attributes: Attribute[]) => !attributesKnown || attributes.some(a => this.device.has(a));
+
+    this.servicesInUse.clear();
+    this.servicesInUse.add(this.purifier);
+    this.servicesInUse.add(this.purifierInfo);
+
+    if (this.device.has(Attribute.ChildLock)) {
+      characteristics.get(this.purifier, this.Characteristic.LockPhysicalControls)
+        .onGet(this.getChildLock.bind(this))
+        .onSet(this.setChildLock.bind(this));
+    }
+
+    this.airQuality = this.syncService(
+      !!config.exposeAirQuality && reports(Attribute.AirQuality, Attribute.AQI),
+      this.ServiceType.AirQualitySensor, 'air-quality-sensor', override?.nameAirQuality ?? 'Air Quality',
+      service => {
+        characteristics.get(service, this.Characteristic.AirQuality)
+          .onGet(this.getAirQuality.bind(this));
+        if (this.device.has(Attribute.PM25)) {
+          characteristics.get(service, this.Characteristic.PM2_5Density)
+            .onGet(this.getPM25.bind(this));
+        }
+      },
+    );
+
+    this.plasmawave = this.syncService(
+      !!config.exposePlasmawave && reports(Attribute.Plasmawave),
+      this.ServiceType.Switch, 'switch-plasmawave', override?.namePlasmawave ?? 'Plasmawave',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getPlasmawave.bind(this))
+        .onSet(this.setPlasmawave.bind(this)),
+    );
+
+    this.ambientLight = this.syncService(
+      !!config.exposeAmbientLight && reports(Attribute.AmbientLight),
+      this.ServiceType.LightSensor, 'light-sensor-ambient', override?.nameAmbientLight ?? 'Ambient Light',
+      service => characteristics.get(service, this.Characteristic.CurrentAmbientLightLevel)
+        .onGet(this.getAmbientLight.bind(this)),
+    );
+
+    this.displayLight = this.syncService(
+      !!config.exposeDisplayLight && this.device.has(Attribute.Brightness),
+      this.ServiceType.Lightbulb, 'light-display', override?.nameDisplayLight ?? 'Display Light',
+      service => {
+        characteristics.get(service, this.Characteristic.On)
+          .onGet(this.getDisplayLightOn.bind(this))
+          .onSet(this.setDisplayLightOn.bind(this));
+        characteristics.get(service, this.Characteristic.Brightness)
+          .onGet(this.getDisplayLightBrightness.bind(this))
+          .onSet(this.setDisplayLightBrightness.bind(this));
+      },
+    );
+
+    this.autoSwitch = this.syncService(
+      !!config.exposeAutoSwitch,
+      this.ServiceType.Switch, 'switch-auto', override?.nameAutoSwitch ?? 'Auto Mode',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getAutoSwitchState.bind(this))
+        .onSet(this.setAutoSwitchState.bind(this)),
+    );
+
+    this.sleepSwitch = this.syncService(
+      !!config.exposeSleepSwitch,
+      this.ServiceType.Switch, 'switch-sleep', 'Sleep',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getSleepSwitchState.bind(this))
+        .onSet(this.setSleepSwitchState.bind(this)),
+    );
+
+    this.pruneUnusedServices();
+  }
+
+  private syncService(
+    wanted: boolean,
+    type: WithUUID<typeof Service>,
+    subtype: string,
+    name: string,
+    configure: (service: Service) => void,
+  ): Service | undefined {
+    if (!wanted) {
+      return undefined;
+    }
+
+    const service = this.accessory.getServiceById(type, subtype) || this.accessory.addService(type, name, subtype);
+    this.servicesInUse.add(service);
+    this.characteristics.set(service, this.Characteristic.Name, name);
+    this.characteristics.set(service, this.Characteristic.ConfiguredName, name);
+    configure(service);
+    return service;
   }
 
   /**
@@ -258,9 +332,75 @@ export class WinixPurifierAccessory {
 
   getAirQuality(): CharacteristicValue {
     this.ensureReachable();
-    const airQuality = this.device.getAirQuality();
+    const airQuality = this.currentAirQuality();
     this.log.debug('accessory:getAirQuality():', airQuality);
     return this.toAirQuality(airQuality);
+  }
+
+  private currentAirQuality(): AirQualityLevel | undefined {
+    const aqiValues = this.platform.catalog.values(this.accessory.context.device.modelId, Attribute.AQI);
+    return airQualityLevel(this.device.getState(), aqiValues);
+  }
+
+  getPM25(): CharacteristicValue {
+    this.ensureReachable();
+    return this.device.getState().pm25 ?? 0;
+  }
+
+  getChildLock(): CharacteristicValue {
+    this.ensureReachable();
+    return this.toLockPhysicalControls(this.device.getState().childLock);
+  }
+
+  async setChildLock(state: CharacteristicValue): Promise<void> {
+    const childLock = state === this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED ? ChildLock.On : ChildLock.Off;
+    this.log.debug(`accessory:setChildLock(${state})`, childLock);
+    await this.device.setChildLock(childLock);
+    this.sendHomekitUpdate();
+  }
+
+  getDisplayLightOn(): CharacteristicValue {
+    this.ensureReachable();
+    return this.isDisplayLightOn(this.device.getState());
+  }
+
+  getDisplayLightBrightness(): CharacteristicValue {
+    this.ensureReachable();
+    return this.toDisplayLightBrightness(this.device.getState().brightness);
+  }
+
+  // Not awaited, like rotation speed: the two writes are merged into one command first.
+  async setDisplayLightOn(state: CharacteristicValue): Promise<void> {
+    this.pendingDisplayLight.on = !!state;
+    await this.applyDisplayLightSoon();
+  }
+
+  async setDisplayLightBrightness(state: CharacteristicValue): Promise<void> {
+    this.pendingDisplayLight.brightness = state as number;
+    await this.applyDisplayLightSoon();
+  }
+
+  private async applyDisplayLight(): Promise<void> {
+    const { on, brightness } = this.pendingDisplayLight;
+    this.pendingDisplayLight = {};
+    const current = this.device.getState();
+    const target = this.toBrightness(on, brightness, current.brightness);
+    this.log.debug(`accessory:applyDisplayLight(on=${on}, brightness=${brightness})`, target);
+
+    // The display is dark while the purifier is off, and a light must never turn the purifier on.
+    if (current.power === Power.On && target !== current.brightness) {
+      await this.device.setBrightness(target);
+    }
+    this.sendHomekitUpdate();
+  }
+
+  private onDisplayLightError(e: unknown): void {
+    if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
+      this.log.warn(`error setting display light: Winix API transient: ${e.constructor.name}: ${e.message}`);
+    } else {
+      this.log.error('error setting display light:', e instanceof Error ? e.message : String(e));
+    }
+    this.sendHomekitUpdate();
   }
 
   getPlasmawave(): CharacteristicValue {
@@ -373,22 +513,32 @@ export class WinixPurifierAccessory {
       return;
     }
 
-    const {
-      power,
-      mode,
-      airflow,
-      airQuality,
-      plasmawave,
-      ambientLight,
-    } = this.device.getState();
+    const state = this.device.getState();
+    const { power, mode, airflow, plasmawave, ambientLight } = state;
+
+    if (state.brightness !== undefined && state.brightness !== Brightness.Off) {
+      this.lastDisplayBrightness = state.brightness;
+    }
 
     this.purifier.updateCharacteristic(this.Characteristic.Active, this.toActiveState(power));
     this.purifier.updateCharacteristic(this.Characteristic.CurrentAirPurifierState, this.toCurrentState(power));
     this.purifier.updateCharacteristic(this.Characteristic.TargetAirPurifierState, this.toTargetState(mode));
     this.purifier.updateCharacteristic(this.Characteristic.RotationSpeed, power === Power.Off ? 0 : this.toRotationSpeed(airflow));
 
+    if (this.device.has(Attribute.ChildLock)) {
+      this.purifier.updateCharacteristic(this.Characteristic.LockPhysicalControls, this.toLockPhysicalControls(state.childLock));
+    }
+
     if (this.airQuality !== undefined) {
-      this.airQuality?.updateCharacteristic(this.Characteristic.AirQuality, this.toAirQuality(airQuality));
+      this.airQuality.updateCharacteristic(this.Characteristic.AirQuality, this.toAirQuality(this.currentAirQuality()));
+      if (state.pm25 !== undefined) {
+        this.airQuality.updateCharacteristic(this.Characteristic.PM2_5Density, state.pm25);
+      }
+    }
+
+    if (this.displayLight !== undefined) {
+      this.displayLight.updateCharacteristic(this.Characteristic.On, this.isDisplayLightOn(state));
+      this.displayLight.updateCharacteristic(this.Characteristic.Brightness, this.toDisplayLightBrightness(state.brightness));
     }
 
     if (this.plasmawave !== undefined) {
@@ -482,17 +632,48 @@ export class WinixPurifierAccessory {
     return nearestState > 100 ? Airflow.Turbo : Airflow.Sleep;
   }
 
-  private toAirQuality(airQuality: AirQuality): CharacteristicValue {
+  private toAirQuality(airQuality: AirQualityLevel | undefined): CharacteristicValue {
     switch (airQuality) {
-      case AirQuality.Good:
+      case AirQualityLevel.Good:
         return this.Characteristic.AirQuality.GOOD;
-      case AirQuality.Fair:
+      case AirQualityLevel.Fair:
         return this.Characteristic.AirQuality.FAIR;
-      case AirQuality.Poor:
+      case AirQualityLevel.Inferior:
+        return this.Characteristic.AirQuality.INFERIOR;
+      case AirQualityLevel.Poor:
         return this.Characteristic.AirQuality.POOR;
       default:
         return this.Characteristic.AirQuality.UNKNOWN;
     }
+  }
+
+  private toLockPhysicalControls(childLock: ChildLock | undefined): CharacteristicValue {
+    return childLock === ChildLock.On
+      ? this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED
+      : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED;
+  }
+
+  private isDisplayLightOn({ power, brightness }: { power: Power; brightness?: Brightness }): boolean {
+    return power === Power.On && brightness !== undefined && brightness !== Brightness.Off;
+  }
+
+  // HomeKit lights keep their brightness while off.
+  private toDisplayLightBrightness(brightness: Brightness | undefined): CharacteristicValue {
+    const level = brightness === undefined || brightness === Brightness.Off ? this.lastDisplayBrightness : brightness;
+    return Number(level);
+  }
+
+  private toBrightness(on: boolean | undefined, percent: number | undefined, current: Brightness | undefined): Brightness {
+    if (on === false || percent === 0) {
+      return Brightness.Off;
+    }
+    if (percent === undefined) {
+      return current === undefined || current === Brightness.Off ? this.lastDisplayBrightness : current;
+    }
+    if (percent <= 50) {
+      return Brightness.Low;
+    }
+    return percent < 85 ? Brightness.Medium : Brightness.High;
   }
 
   private toSwitch(plasmawave: Plasmawave): CharacteristicValue {

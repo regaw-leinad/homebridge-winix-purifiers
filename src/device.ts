@@ -1,5 +1,5 @@
 import {
-  Airflow, AirQuality, DeviceStatus, Mode, NoDataError, Plasmawave, Power,
+  Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, NoDataError, Plasmawave, Power,
   RateLimitError, UpstreamUnavailableError, WinixClient,
 } from 'winix-api';
 import { DeviceLogger } from './logger';
@@ -35,13 +35,16 @@ export class Device {
   private rateLimitedUntil = 0;
   private readonly statusWindow = new RequestWindow(STATUS_REQUESTS_PER_WINDOW, STATUS_WINDOW_MS);
   private onUpdate: (() => void) | null = null;
+  private readonly knownAttributes: Set<string>;
 
   constructor(
     private readonly deviceId: string,
     private readonly pollIntervalMs: number,
     private readonly log: DeviceLogger,
     private readonly client: WinixClient,
+    savedAttributes: string[] = [],
   ) {
+    this.knownAttributes = new Set(savedAttributes);
     this.state = {
       power: Power.Off,
       mode: Mode.Auto,
@@ -50,7 +53,21 @@ export class Device {
       plasmawave: Plasmawave.Off,
       ambientLight: 0,
       filterHours: 0,
+      attributes: {},
     };
+  }
+
+  /** False until the purifier has reported its attributes at least once, now or in an earlier run. */
+  knowsAttributes(): boolean {
+    return this.knownAttributes.size > 0;
+  }
+
+  has(attribute: string): boolean {
+    return this.knownAttributes.has(attribute);
+  }
+
+  getKnownAttributes(): string[] {
+    return [...this.knownAttributes].sort();
   }
 
   hasData(): boolean {
@@ -64,10 +81,7 @@ export class Device {
   async initialFetch(): Promise<void> {
     try {
       this.log.debug('device:initialFetch()');
-      const newState = await this.fetchStatus();
-      Object.assign(this.state, newState);
-      this.hasReceivedData = true;
-      this.consecutiveFailures = 0;
+      this.applyStatus(await this.fetchStatus());
       this.log.debug('device:initialFetch()', JSON.stringify(this.state));
     } catch (e: unknown) {
       if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
@@ -202,7 +216,26 @@ export class Device {
     this.state.plasmawave = value;
   }
 
+  async setChildLock(value: ChildLock): Promise<void> {
+    this.log.debug('device:setChildLock()', value);
+    await this.client.setChildLock(this.deviceId, value);
+    this.state.childLock = value;
+  }
+
+  async setBrightness(value: Brightness): Promise<void> {
+    this.log.debug('device:setBrightness()', value);
+    await this.client.setBrightness(this.deviceId, value);
+    this.state.brightness = value;
+  }
+
   // Private methods
+
+  private applyStatus(status: DeviceStatus): void {
+    Object.assign(this.state, status);
+    Object.keys(status.attributes).forEach(attribute => this.knownAttributes.add(attribute));
+    this.hasReceivedData = true;
+    this.consecutiveFailures = 0;
+  }
 
   private schedulePoll(delayMs: number): void {
     if (this.pollTimer) {
@@ -239,10 +272,7 @@ export class Device {
   private async poll(): Promise<void> {
     try {
       this.log.debug('device:poll()');
-      const newState = await this.fetchStatus();
-      Object.assign(this.state, newState);
-      this.hasReceivedData = true;
-      this.consecutiveFailures = 0;
+      this.applyStatus(await this.fetchStatus());
       this.log.debug('device:poll()', JSON.stringify(this.state));
       this.onUpdate?.();
     } catch (e: unknown) {

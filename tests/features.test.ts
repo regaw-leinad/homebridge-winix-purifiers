@@ -1,0 +1,356 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Service, WithUUID } from 'homebridge';
+import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
+import { WinixModelGroup } from 'winix-api';
+import { WinixPurifierAccessory } from '../src/accessory';
+import { ModelCatalog } from '../src/catalog';
+import { axios, FakeWinix, hap, newAccessory, setupAccessory, SetupOptions } from './harness';
+import catalogFixture from './fixtures/winix-catalog.json';
+
+type CatalogModel = { modelName: string; attributes: Record<string, string> };
+const MODELS = catalogFixture as Record<string, CatalogModel>;
+
+// Real status payloads.
+const C545 = { A02: '1', A03: '01', A04: '01', A05: '01', A07: '1', A21: '2988', S07: '1.0', S08: '92', S14: '30' };
+const C710 = {
+  A02: '1', A03: '01', A04: '01', A05: '01', A07: '1', A08: '0', A16: '70', A21: '0',
+  S03: '1.0', S04: '5', S14: '218', S18: '98',
+};
+
+const TILES_BEFORE_DETECTION = {
+  exposeAirQuality: true,
+  exposeAmbientLight: true,
+  exposePlasmawave: true,
+  exposeAutoSwitch: true,
+  exposeSleepSwitch: true,
+};
+const EVERYTHING = { ...TILES_BEFORE_DETECTION, exposeDisplayLight: true };
+
+const { AirQuality, Brightness, LockPhysicalControls, On, PM2_5Density } = hap.Characteristic;
+const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
+  airQuality: [hap.Service.AirQualitySensor, 'air-quality-sensor'],
+  plasmawave: [hap.Service.Switch, 'switch-plasmawave'],
+  ambientLight: [hap.Service.LightSensor, 'light-sensor-ambient'],
+  displayLight: [hap.Service.Lightbulb, 'light-display'],
+  autoSwitch: [hap.Service.Switch, 'switch-auto'],
+  sleepSwitch: [hap.Service.Switch, 'switch-sleep'],
+};
+
+const tile = (accessory: PlatformAccessory, name: keyof typeof TILES) => accessory.getServiceById(...TILES[name]);
+const tiles = (accessory: PlatformAccessory) => Object.keys(TILES).filter(name => tile(accessory, name));
+const purifier = (accessory: PlatformAccessory) => accessory.getService(hap.Service.AirPurifier)!;
+
+function catalogGroups(): WinixModelGroup[] {
+  return Object.entries(MODELS).map(([modelId, model]) => ({
+    modelGroupId: modelId,
+    modelId,
+    modelGroupName: model.modelName,
+    region: 'US',
+    modelInfoList: [{
+      modelGroupId: modelId,
+      modelId,
+      modelName: model.modelName,
+      productGroup: 'Air01',
+      productGroupName: 'Air Purifier (US)',
+      controlInfoList: Object.entries(model.attributes).map(([attrId, labels]) => ({
+        attrId, attrNm: attrId, attrEnm: attrId, attrVal: labels, attrEval: labels, min: '', max: '', interval: '',
+      })),
+      sensorInfoList: [],
+    }],
+  }));
+}
+
+/** A status a model could send: every attribute its catalog entry lists, powered on. */
+function statusFor(model: CatalogModel): Record<string, string> {
+  const attributes: Record<string, string> = {};
+  for (const [attribute, labels] of Object.entries(model.attributes)) {
+    attributes[attribute] = labels ? labels.split('/')[0].split(':')[0] : '1';
+  }
+  return { ...attributes, A02: '1', A03: '02', A04: '01' };
+}
+
+describe('features from what the purifier reports', () => {
+  let winix: FakeWinix;
+  let catalog: ModelCatalog;
+  let handlers: WinixPurifierAccessory[];
+
+  beforeEach(async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'winix-catalog-'));
+    catalog = new ModelCatalog(path.join(directory, 'model-catalog.json'), async () => catalogGroups(), { debug: vi.fn() } as never);
+    await catalog.refreshIfStale();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    winix = new FakeWinix();
+    axios.defaults.adapter = winix.handle;
+    handlers = [];
+  });
+
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+    handlers.forEach(h => h.device.stopPolling());
+    axios.defaults.adapter = undefined;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  async function start(attributes: Record<string, string>, options: SetupOptions = {}) {
+    winix.attributes = { ...attributes };
+    const s = await setupAccessory({
+      config: EVERYTHING,
+      catalogValues: (modelId, attribute) => catalog.values(modelId, attribute),
+      ...options,
+    });
+    handlers.push(s.handler);
+    winix.requests.length = 0;
+    return s;
+  }
+
+  describe.each(Object.entries(MODELS))('catalog model %s', (modelId, model) => {
+    const listed = (attribute: string) => attribute in model.attributes;
+
+    it('gets exactly the tiles and controls it has attributes for', async () => {
+      const { accessory } = await start(statusFor(model), { modelId });
+
+      expect(!!tile(accessory, 'airQuality')).toBe(true);
+      expect(!!tile(accessory, 'plasmawave')).toBe(listed('A07'));
+      expect(!!tile(accessory, 'ambientLight')).toBe(listed('S14'));
+      expect(!!tile(accessory, 'displayLight')).toBe(listed('A16'));
+      expect(purifier(accessory).testCharacteristic(LockPhysicalControls)).toBe(listed('A08'));
+      expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(listed('S04'));
+    });
+
+    it('shows its best and worst air quality as Good and Poor', async () => {
+      const levels = (model.attributes.S07 ?? model.attributes.A05).split('/').map(label => label.split(':')[0]);
+      const code = listed('S07') ? 'S07' : 'A05';
+
+      const best = await start({ ...statusFor(model), [code]: levels[0] }, { modelId });
+      expect(tile(best.accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.GOOD);
+
+      const worst = await start({ ...statusFor(model), [code]: levels[levels.length - 1] }, { modelId });
+      expect(tile(worst.accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.POOR);
+    });
+  });
+
+  describe('upgrading from a version without detection', () => {
+    it('keeps the same tiles when Winix answers', async () => {
+      winix.failStatus = 503;
+      const before = await start(C545, { config: TILES_BEFORE_DETECTION });
+      const servicesBefore = [...before.accessory.services];
+      expect(tiles(before.accessory)).toEqual(['airQuality', 'plasmawave', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
+      expect(before.saveAccessory).not.toHaveBeenCalled();
+
+      winix.failStatus = 0;
+      const after = await start(C545, { config: TILES_BEFORE_DETECTION, accessory: before.accessory });
+
+      expect(after.accessory.services).toEqual(servicesBefore);
+      expect(after.accessory.context.attributes).toEqual(Object.keys(C545).sort());
+      expect(after.saveAccessory).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes a tile the purifier has no attribute for, once it has answered', async () => {
+      const { A07: _, ...withoutPlasmawave } = C545;
+      winix.failStatus = 503;
+      const { accessory } = await start(withoutPlasmawave, { config: TILES_BEFORE_DETECTION });
+      expect(tile(accessory, 'plasmawave')).toBeDefined();
+
+      winix.failStatus = 0;
+      await vi.advanceTimersByTimeAsync(90_000);
+
+      expect(tiles(accessory)).toEqual(['airQuality', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
+    });
+  });
+
+  describe('restarting', () => {
+    it('keeps detected tiles while Winix is not answering', async () => {
+      const first = await start(C710, { modelId: 'C710_US' });
+      const servicesBefore = [...first.accessory.services];
+
+      winix.failStatus = 503;
+      const second = await start(C710, { modelId: 'C710_US', accessory: first.accessory });
+
+      expect(second.accessory.services).toEqual(servicesBefore);
+      expect(tile(second.accessory, 'displayLight')).toBeDefined();
+      expect(second.saveAccessory).not.toHaveBeenCalled();
+    });
+
+    it('does not save again when nothing new is reported', async () => {
+      const first = await start(C545);
+      const second = await start(C545, { accessory: first.accessory });
+      expect(second.saveAccessory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('C545', () => {
+    it('gets no new tiles or controls, even with everything switched on', async () => {
+      const { accessory } = await start(C545);
+
+      expect(tiles(accessory)).toEqual(['airQuality', 'plasmawave', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
+      expect(purifier(accessory).testCharacteristic(LockPhysicalControls)).toBe(false);
+      expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(false);
+    });
+
+    it('reads air quality from the gas sensor, not AQI', async () => {
+      const { accessory } = await start({ ...C545, A05: '01', S07: '2.5' });
+      expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.POOR);
+    });
+  });
+
+  describe('C710', () => {
+    const startC710 = (attributes: Record<string, string> = C710, options: SetupOptions = {}) =>
+      start(attributes, { modelId: 'C710_US', modelName: 'C710', ...options });
+
+    it.each([
+      ['01', AirQuality.GOOD],
+      ['02', AirQuality.FAIR],
+      ['03', AirQuality.INFERIOR],
+      ['04', AirQuality.POOR],
+    ])('maps AQI %s on its four-level scale', async (aqi, expected) => {
+      const { accessory } = await startC710({ ...C710, A05: aqi });
+      expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(expected);
+    });
+
+    it.each([
+      ['01', AirQuality.GOOD],
+      ['02', AirQuality.FAIR],
+      ['03', AirQuality.POOR],
+      ['04', AirQuality.POOR],
+    ])('maps AQI %s by position without the catalog', async (aqi, expected) => {
+      const { accessory } = await startC710({ ...C710, A05: aqi }, { catalogValues: () => undefined });
+      expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(expected);
+    });
+
+    it('reports PM2.5 in the air quality tile', async () => {
+      const { accessory } = await startC710();
+      expect(tile(accessory, 'airQuality')!.getCharacteristic(PM2_5Density).value).toBe(5);
+    });
+
+    it('has no display light unless it is switched on in the config', async () => {
+      const { accessory } = await startC710(C710, { config: TILES_BEFORE_DETECTION });
+      expect(tile(accessory, 'displayLight')).toBeUndefined();
+    });
+
+    describe('child lock', () => {
+      it('locks and unlocks without a status request', async () => {
+        const { accessory, hapWrite } = await startC710();
+        const lock = purifier(accessory).getCharacteristic(LockPhysicalControls);
+        expect(lock.value).toBe(LockPhysicalControls.CONTROL_LOCK_DISABLED);
+
+        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_ENABLED)).toBe(0);
+        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_DISABLED)).toBe(0);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(winix.controlRequests()).toEqual(['A08:1', 'A08:0']);
+        expect(winix.statusRequests()).toBe(0);
+      });
+
+      it('fails the HomeKit write when Winix rejects it', async () => {
+        const { accessory, hapWrite } = await startC710();
+        winix.failControl.A08 = 503;
+        const lock = purifier(accessory).getCharacteristic(LockPhysicalControls);
+
+        expect(await hapWrite(lock, LockPhysicalControls.CONTROL_LOCK_ENABLED)).not.toBe(0);
+      });
+    });
+
+    describe('display light', () => {
+      async function startLight(attributes: Record<string, string> = C710) {
+        const s = await startC710(attributes);
+        const light = tile(s.accessory, 'displayLight')!;
+        return { ...s, on: light.getCharacteristic(On), brightness: light.getCharacteristic(Brightness) };
+      }
+
+      it('shows the display level', async () => {
+        const { on, brightness } = await startLight();
+        expect(on.value).toBe(true);
+        expect(brightness.value).toBe(70);
+      });
+
+      it.each([
+        [1, '30'], [50, '30'], [51, '70'], [84, '70'], [85, '100'], [100, '100'],
+      ])('snaps brightness %i to Winix level %s', async (percent, level) => {
+        const { brightness, hapWrite } = await startLight({ ...C710, A16: level === '70' ? '30' : '70' });
+
+        await hapWrite(brightness, percent);
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(winix.controlRequests()).toEqual([`A16:${level}`]);
+        expect(brightness.value).toBe(Number(level));
+      });
+
+      it('turns off, and back on at the level it had', async () => {
+        const { on, brightness, hapWrite } = await startLight({ ...C710, A16: '30' });
+
+        await hapWrite(on, false);
+        await vi.advanceTimersByTimeAsync(250);
+        expect(on.value).toBe(false);
+        expect(brightness.value).toBe(30);
+
+        await hapWrite(on, true);
+        await vi.advanceTimersByTimeAsync(250);
+        expect(winix.controlRequests()).toEqual(['A16:0', 'A16:30']);
+        expect(on.value).toBe(true);
+      });
+
+      it('sends one command when HomeKit writes On and Brightness together', async () => {
+        const { on, brightness, hapWrite } = await startLight({ ...C710, A16: '0' });
+
+        await hapWrite(on, true);
+        await hapWrite(brightness, 100);
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(winix.controlRequests()).toEqual(['A16:100']);
+      });
+
+      it('sends nothing when the level does not change', async () => {
+        const { brightness, hapWrite } = await startLight();
+
+        await hapWrite(brightness, 75);
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(winix.controlRequests()).toEqual([]);
+        expect(brightness.value).toBe(70);
+      });
+
+      it('never turns the purifier on', async () => {
+        const { on, hapWrite } = await startLight({ ...C710, A02: '0' });
+        expect(on.value).toBe(false);
+
+        await hapWrite(on, true);
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(winix.controlRequests()).toEqual([]);
+        expect(on.value).toBe(false);
+      });
+
+      it('makes no status request after a change', async () => {
+        const { brightness, hapWrite } = await startLight();
+
+        await hapWrite(brightness, 100);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(winix.statusRequests()).toBe(0);
+      });
+
+      it('reverts and warns when Winix rejects the change', async () => {
+        const { brightness, hapWrite, logger } = await startLight();
+        winix.failControl.A16 = 503;
+
+        await hapWrite(brightness, 100);
+        await vi.advanceTimersByTimeAsync(250);
+
+        expect(brightness.value).toBe(70);
+        expect(logger.warn.mock.calls.filter(c => String(c[0]).includes('display light'))).toHaveLength(1);
+      });
+    });
+  });
+});
+
+describe('newAccessory', () => {
+  it('starts with no purifier tiles', () => {
+    expect(tiles(newAccessory())).toEqual([]);
+  });
+});
