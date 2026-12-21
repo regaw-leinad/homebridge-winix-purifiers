@@ -10,6 +10,8 @@ import { WinixPurifierAccessory } from '../src/accessory';
 import { DeviceOverride, WinixPlatformConfig } from '../src/config';
 import { DeviceLogger } from '../src/logger';
 import { WinixPurifierPlatform } from '../src/platform';
+import { PollingStatusSource } from '../src/status/polling-status-source';
+import { pollingSettings } from '../src/status/polling-settings';
 
 export const hap = new HomebridgeAPI().hap;
 // The CommonJS axios instance winix-api actually uses; an ESM import would be a separate copy.
@@ -127,7 +129,8 @@ export async function setupAccessory(options: SetupOptions = {}) {
 
   // Hour-long interval keeps scheduled polls out of the way; the plugin's own resync polls still run.
   const config = { pollIntervalSeconds: 3600, ...options.config };
-  const handler = new WinixPurifierAccessory(platform, config, accessory as never, options.override, log);
+  const source = new PollingStatusSource(platform.client, pollingSettings(config, logger));
+  const handler = new WinixPurifierAccessory(platform, config, accessory as never, options.override, log, source);
   await handler.initialize();
 
   hapAccessory._assignIDs(new IdentifierCache('AA:BB:CC:DD:EE:FF'));

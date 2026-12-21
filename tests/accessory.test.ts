@@ -44,7 +44,7 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await new Promise(r => setImmediate(r));
     process.off('unhandledRejection', onUnhandled);
-    handlers.forEach(h => h.device.stopPolling());
+    handlers.forEach(h => h.stop());
     axios.defaults.adapter = undefined;
     vi.restoreAllMocks();
     vi.useRealTimers();

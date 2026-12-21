@@ -92,7 +92,7 @@ describe('features from what the purifier reports', () => {
 
   afterEach(async () => {
     await vi.advanceTimersByTimeAsync(1_000);
-    handlers.forEach(h => h.device.stopPolling());
+    handlers.forEach(h => h.stop());
     axios.defaults.adapter = undefined;
     vi.restoreAllMocks();
     vi.useRealTimers();

@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll, beforeAll } from 'vitest';
 import { MobileSessionInvalidError, WinixAccount, WinixClient } from 'winix-api';
 import { WinixHandler } from '../../src/winix';
 import { ENCRYPTION_KEY } from '../../src/settings';
-import { Device } from '../../src/device';
+import { polledDevice } from './poller';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,7 +36,7 @@ describe.runIf(hasCredentials)('plugin session recovery', () => {
   });
 
   describe.runIf(hasDevice)('NoDataError', () => {
-    it('Device.poll() handles NoDataError without erroring out the device', async () => {
+    it('DevicePoller handles NoDataError without erroring out the device', async () => {
       const handler = new WinixHandler(storagePath, ENCRYPTION_KEY);
       await handler.login(USERNAME!, PASSWORD!);
 
@@ -44,16 +44,16 @@ describe.runIf(hasCredentials)('plugin session recovery', () => {
 
       // Plausible-but-unregistered deviceId. initialFetch soft-fails (no throw),
       // poll() catches NoDataError and skips failure counter.
-      const ghostDevice = new Device('CCCCCCCCCCCC_xxxxxxxxxx', 2_000, log, client);
+      const ghost = polledDevice('CCCCCCCCCCCC_xxxxxxxxxx', 2_000, log, client);
       try {
-        await ghostDevice.initialFetch();
-        ghostDevice.startPolling(() => {});
+        await ghost.poller.initialFetch();
+        ghost.poller.start();
         await new Promise(r => setTimeout(r, 6_000));
       } finally {
-        ghostDevice.stopPolling();
+        ghost.poller.stop();
       }
 
-      expect(ghostDevice.hasData()).toBe(false);
+      expect(ghost.device.hasData()).toBe(false);
     }, 30_000);
   });
 

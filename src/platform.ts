@@ -19,6 +19,9 @@ import { WinixClient, WinixDevice } from 'winix-api';
 import { DeviceLogger } from './logger';
 import { assertError } from './errors';
 import { decrypt } from './encryption';
+import { StatusSource } from './status/status-source';
+import { PollingStatusSource } from './status/polling-status-source';
+import { pollingSettings } from './status/polling-settings';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
 const CATALOG_FILE_NAME = 'model-catalog.json';
@@ -39,6 +42,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   private readonly handlers: Map<string, WinixPurifierAccessory>;
   private readonly deviceOverrides: Map<string, DeviceOverride>;
   client!: WinixClient;
+  private statusSource!: StatusSource;
   readonly catalog: ModelCatalog;
   private winix: WinixHandler;
 
@@ -91,6 +95,8 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     }
 
     this.client = new WinixClient(this.winix.getIdentityId());
+    this.statusSource = new PollingStatusSource(this.client, pollingSettings(this.config, this.log));
+    await this.statusSource.start(available => this.log.debug('Status source available:', available));
 
     await this.catalog.load();
     await this.discoverDevices();
@@ -159,7 +165,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     const log = new DeviceLogger(this.log, accessory.context.device);
     const handler = this.withoutCharacteristicWarnings(
       accessory,
-      () => new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log),
+      () => new WinixPurifierAccessory(this, this.config, accessory, deviceOverride, log, this.statusSource),
     );
 
     await handler.initialize();
@@ -193,7 +199,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
       }
 
       this.log.debug('Removing old accessory:', this.logName(accessory.context.device));
-      this.handlers.get(accessory.UUID)?.device.stopPolling();
+      this.handlers.get(accessory.UUID)?.stop();
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       this.accessories.delete(accessory.UUID);
       this.handlers.delete(accessory.UUID);

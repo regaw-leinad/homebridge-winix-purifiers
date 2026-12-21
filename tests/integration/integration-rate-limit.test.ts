@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Power, WinixClient, RateLimitError } from 'winix-api';
 import { Device } from '../../src/device';
+import { DevicePoller } from '../../src/status/device-poller';
+import { polledDevice } from './poller';
 import { WinixHandler } from '../../src/winix';
 import { ENCRYPTION_KEY } from '../../src/settings';
 import { mkdtemp } from 'node:fs/promises';
@@ -52,6 +54,8 @@ describe.runIf(canRun)('rate limiting integration', () => {
   let identityId: string;
   const { log, hasMessageContaining } = createTestLogger();
   let device: Device;
+  let poller: DevicePoller;
+  let updateCount = 0;
   let rateLimit: RateLimitError;
 
   beforeAll(async () => {
@@ -62,8 +66,8 @@ describe.runIf(canRun)('rate limiting integration', () => {
   }, 30_000);
 
   it('should fetch state before the device is rate limited', async () => {
-    device = new Device(DEVICE_ID!, 90_000, log, new WinixClient(identityId));
-    await device.initialFetch();
+    ({ device, poller } = polledDevice(DEVICE_ID!, 90_000, log, new WinixClient(identityId), () => updateCount++));
+    await poller.initialFetch();
 
     expect(device.hasData()).toBe(true);
   }, 15_000);
@@ -76,12 +80,12 @@ describe.runIf(canRun)('rate limiting integration', () => {
 
   it('should handle rate limit during initialFetch gracefully', async () => {
     const { log: fetchLog, hasMessageContaining: fetchLogged } = createTestLogger();
-    const blocked = new Device(DEVICE_ID!, 90_000, fetchLog, new WinixClient(identityId));
+    const blocked = polledDevice(DEVICE_ID!, 90_000, fetchLog, new WinixClient(identityId));
 
-    await blocked.initialFetch();
+    await blocked.poller.initialFetch();
 
-    expect(blocked.hasData()).toBe(false);
-    expect(blocked.getPower()).toBe(Power.Off);
+    expect(blocked.device.hasData()).toBe(false);
+    expect(blocked.device.getPower()).toBe(Power.Off);
     expect(fetchLogged('warn', 'RateLimitError')).toBe(true);
   }, 15_000);
 
@@ -93,15 +97,15 @@ describe.runIf(canRun)('rate limiting integration', () => {
   }, 15_000);
 
   it('should stay reachable while rate limited and recover after Retry-After', async () => {
-    let updateCount = 0;
-    device.startPolling(() => updateCount++);
+    updateCount = 0;
+    poller.start();
 
     const deadline = Date.now() + rateLimit.retryAfterMs! + 2 * 90_000;
     while (updateCount === 0 && Date.now() < deadline) {
       await new Promise(r => setTimeout(r, 10_000));
       expect(device.isReachable()).toBe(true);
     }
-    device.stopPolling();
+    poller.stop();
 
     expect(hasMessageContaining('warn', 'rate limited')).toBe(true);
     expect(updateCount).toBeGreaterThanOrEqual(1);
