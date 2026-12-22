@@ -257,7 +257,7 @@ describe('LiveStatusSource', () => {
       expect(requester.requestDeviceStatus).toHaveBeenCalledTimes(1);
     });
 
-    it('skips the refresh request when the status was pushed first', async () => {
+    it('still asks after a refresh when a status was pushed first, since that push may predate the command', async () => {
       await source.start(onAvailable);
       await watchAnswered('dev-1');
 
@@ -265,7 +265,19 @@ describe('LiveStatusSource', () => {
       stream.emit('event', status('dev-1'));
       await vi.advanceTimersByTimeAsync(refreshDelayMs);
 
-      expect(requester.requestDeviceStatus).not.toHaveBeenCalled();
+      expect(requester.requestDeviceStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks once after a burst of refreshes', async () => {
+      await source.start(onAvailable);
+      await watchAnswered('dev-1');
+
+      source.refresh('dev-1');
+      await vi.advanceTimersByTimeAsync(refreshDelayMs - 1);
+      source.refresh('dev-1');
+      await vi.advanceTimersByTimeAsync(refreshDelayMs);
+
+      expect(requester.requestDeviceStatus).toHaveBeenCalledTimes(1);
     });
 
     it('stops asking while Winix rate limits the request, and still delivers pushes', async () => {

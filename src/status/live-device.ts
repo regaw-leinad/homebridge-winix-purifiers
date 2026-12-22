@@ -74,7 +74,6 @@ export class LiveDevice {
     if (event.apiNo !== WinixEventApi.Status) {
       return;
     }
-    this.refreshTimer = clearTimer(this.refreshTimer);
     this.settleReply();
   }
 
