@@ -79,5 +79,5 @@ body:
     id: debug-info
     attributes:
       label: Debug info
-      description: In the plugin's settings, click "Debug info for a bug report", then Copy.
+      description: In the plugin's settings, click Debug Info, then Copy.
       render: json

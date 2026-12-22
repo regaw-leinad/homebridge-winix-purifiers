@@ -16,7 +16,7 @@ Also useful: whether Live Updates is on, how Homebridge runs (Docker, Raspberry 
 
 ## Debug info
 
-The plugin's settings have a "Debug info for a bug report" link. It shows your settings and, for each purifier, the model, what Winix says the model supports and what the purifier reports right now. Click Copy and paste it into the report.
+The plugin's settings have a Debug Info button. It shows your settings and, for each purifier, the model, what Winix says the model supports and what the purifier reports right now. Click Copy and paste it into the report.
 
 It leaves out your Winix login, device IDs and the names you gave your purifiers.
 
