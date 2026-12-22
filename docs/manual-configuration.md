@@ -52,7 +52,7 @@ Add this to the `platforms` section:
 | `platform` | `"WinixPurifiers"` | Must be `"WinixPurifiers"` for the plugin to load this config. |
 | `exposeAirQuality` | `false` | Add an air quality sensor. |
 | `exposeAmbientLight` | `false` | Add an ambient light sensor. |
-| `exposePlasmawave` | `false` | Add a Plasmawave switch. |
+| `exposePlasmawave` | `false` | Add a PlasmaWave switch. |
 | `exposeAutoSwitch` | `false` | Add a switch for Auto mode. |
 | `exposeSleepSwitch` | `false` | Add a switch for Sleep mode. |
 | `exposeDisplayLight` | `false` | Add the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit. |
@@ -70,7 +70,7 @@ Add this to the `platforms` section:
 | `deviceOverrides[].nameDevice` | The name in the Winix app | Name of the purifier. |
 | `deviceOverrides[].nameAirQualitySensor` | `"Air Quality"` | Name of the air quality sensor. |
 | `deviceOverrides[].nameAmbientLightSensor` | `"Ambient Light"` | Name of the ambient light sensor. |
-| `deviceOverrides[].namePlasmawaveSwitch` | `"Plasmawave"` | Name of the Plasmawave switch. |
+| `deviceOverrides[].namePlasmawaveSwitch` | `"Plasmawave"` | Name of the PlasmaWave switch. |
 | `deviceOverrides[].nameAutoSwitch` | `"Auto Mode"` | Name of the Auto switch. |
 | `deviceOverrides[].nameSleepSwitch` | `"Sleep"` | Name of the Sleep switch. |
 | `deviceOverrides[].nameDisplayLight` | `"Display Light"` | Name of the display light. |

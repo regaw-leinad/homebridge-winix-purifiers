@@ -40,7 +40,7 @@ The rest are optional and turned on in the plugin's settings. A tile is skipped 
 |------|-----------------|
 | Air quality | Air quality sensor, with PM2.5 when the purifier measures it |
 | Ambient light | Light sensor |
-| Plasmawave | Switch |
+| PlasmaWave | Switch |
 | Auto, Sleep | A switch for each mode, handy in scenes and automations |
 | Display light | Dimmable light for the purifier's display |
 | Child lock | Switch |
