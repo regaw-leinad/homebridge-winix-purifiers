@@ -1,17 +1,16 @@
 <div id="header-winix-buttons" class="container-fluid" style="display: none;">
     <div class="row">
-        <!-- Left-aligned button -->
-        <div class="col">
-            <div class="row">
-                <button id="btn-winix-new-token" class="btn btn-primary">
-                    <i class="fa fa-redo mr-1"></i>
-                    Reauthenticate with Winix
-                </button>
-            </div>
+        <div class="col-auto d-flex justify-content-start">
+            <button id="btn-winix-new-token" class="btn btn-primary">
+                <i class="fa fa-redo mr-1"></i>
+                Reauthenticate with Winix
+            </button>
         </div>
-
-        <!-- Right-aligned button -->
-        <div class="col text-right pr-0">
+        <div class="col d-flex justify-content-end">
+            <button id="btn-winix-debug-info" class="btn btn-secondary mr-2 me-2">
+                <i class="fa fa-bug mr-1"></i>
+                Debug Info
+            </button>
             <button id="btn-winix-device-overrides" class="btn btn-primary">
                 Configure Devices
                 <i class="fa-solid fa-arrow-right ml-1"></i>
@@ -20,6 +19,32 @@
     </div>
 </div>
 
+<div id="header-winix-debug-info" class="container" style="display: none;">
+    <div class="row justify-content-center">
+        <h4 class="primary-text mb-3">
+            Debug Info
+        </h4>
+    </div>
+    <div class="row justify-content-center text-center mb-2">
+        <span>
+            Paste this into your bug report.
+            It leaves out your Winix login, device IDs and the names you gave your purifiers.
+        </span>
+    </div>
+    <div class="row">
+        <textarea id="txt-winix-debug-info" class="form-control" rows="14" readonly
+                  style="font-family: monospace; font-size: 12px;"></textarea>
+    </div>
+    <div class="d-flex justify-content-between mt-3">
+        <button id="btn-winix-debug-info-back" class="btn btn-secondary">
+            Back
+        </button>
+        <button id="btn-winix-debug-info-copy" class="btn btn-primary">
+            <i class="fa fa-copy mr-1"></i>
+            Copy
+        </button>
+    </div>
+</div>
 
 <div id="header-winix-link-account" class="container" style="display: none;">
     <div class="row justify-content-center">

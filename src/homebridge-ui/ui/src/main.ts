@@ -2,6 +2,7 @@
 import { getSchemaDeviceOverrides, schemaLogin } from './schemas.ts';
 import { Device, DiscoverResponse, InitResponse } from '../../winix.ts';
 import { DeviceOverride, WinixPluginAuth } from '../../../config.ts';
+import { DebugInfo } from '../../debug-info.ts';
 
 const { homebridge } = window;
 const $headerButtons = document.getElementById('header-winix-buttons')!;
@@ -10,10 +11,18 @@ const $btnDeviceOverrides = document.getElementById('btn-winix-device-overrides'
 const $headerLinkAccount = document.getElementById('header-winix-link-account')!;
 const $headerDeviceOverrides = document.getElementById('header-winix-device-overrides')!;
 const $txtAuthIssues = document.getElementById('txt-auth-issues')!;
+const $btnDebugInfo = document.getElementById('btn-winix-debug-info')!;
+const $headerDebugInfo = document.getElementById('header-winix-debug-info')!;
+const $txtDebugInfo = document.getElementById('txt-winix-debug-info') as HTMLTextAreaElement;
+const $btnDebugInfoCopy = document.getElementById('btn-winix-debug-info-copy')!;
+const $btnDebugInfoBack = document.getElementById('btn-winix-debug-info-back')!;
 
 // Register click handler for the "Link Account" button
 $btnNewToken.addEventListener('click', () => showLoginForm());
 $btnDeviceOverrides.addEventListener('click', () => showDeviceOverridesForm());
+$btnDebugInfo.addEventListener('click', () => showDebugInfo());
+$btnDebugInfoCopy.addEventListener('click', () => copyDebugInfo());
+$btnDebugInfoBack.addEventListener('click', () => showConfigForm());
 
 // Init
 homebridge.showSpinner();
@@ -172,7 +181,54 @@ function cleanOverrides(overrides: DeviceOverrideData[]): DeviceOverride[] {
   });
 }
 
+async function showDebugInfo(): Promise<void> {
+  homebridge.showSpinner();
+
+  let info: DebugInfo;
+
+  try {
+    const [config] = await homebridge.getPluginConfig();
+    info = await homebridge.request('/debug-info', config) as DebugInfo;
+  } catch (e) {
+    const error = e as HomebridgeError;
+    console.error('error collecting debug info', error.message);
+    homebridge.toast.error('Could not collect debug info: ' + error.message, 'Winix Purifiers');
+    homebridge.hideSpinner();
+    return;
+  }
+
+  const { env } = homebridge.serverEnv;
+  const environment = {
+    plugin: homebridge.plugin.installedVersion,
+    homebridgeUi: env.packageVersion,
+    node: env.nodeVersion,
+    platform: env.platform,
+    docker: env.runningInDocker,
+  };
+
+  $txtDebugInfo.value = JSON.stringify({ ...environment, ...info }, null, 2);
+  $headerButtons.style.setProperty('display', 'none');
+  $headerDebugInfo.style.setProperty('display', 'block');
+  homebridge.hideSchemaForm();
+  homebridge.hideSpinner();
+}
+
+async function copyDebugInfo(): Promise<void> {
+  // navigator.clipboard is missing when the Homebridge UI is served over plain http.
+  try {
+    await navigator.clipboard.writeText($txtDebugInfo.value);
+  } catch {
+    $txtDebugInfo.select();
+    if (!document.execCommand('copy')) {
+      homebridge.toast.warning('Could not copy. Select the text and copy it yourself.', 'Winix Purifiers');
+      return;
+    }
+  }
+  homebridge.toast.success('Debug info copied', 'Winix Purifiers');
+}
+
 function showConfigForm(): void {
+  $headerDebugInfo.style.setProperty('display', 'none');
   $headerButtons?.style.setProperty('display', 'block');
   $headerLinkAccount?.style.setProperty('display', 'none');
   $txtAuthIssues?.style.setProperty('display', 'none');

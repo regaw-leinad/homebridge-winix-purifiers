@@ -2,7 +2,8 @@ import { HomebridgePluginUiServer, RequestError } from '@homebridge/plugin-ui-ut
 import { DiscoverResponse, InitResponse, LoginRequest, WinixService } from './winix';
 import { UnauthenticatedError } from '../winix';
 import { ENCRYPTION_KEY } from '../settings';
-import { WinixPluginAuth } from '../config';
+import { WinixPlatformConfig, WinixPluginAuth } from '../config';
+import { DebugInfo } from './debug-info';
 
 export class PluginUiServer extends HomebridgePluginUiServer {
   private readonly service: WinixService;
@@ -14,6 +15,7 @@ export class PluginUiServer extends HomebridgePluginUiServer {
     this.onRequest('/init', this.init.bind(this));
     this.onRequest('/login', this.login.bind(this));
     this.onRequest('/discover', this.discoverDevices.bind(this));
+    this.onRequest('/debug-info', this.debugInfo.bind(this));
     this.ready();
   }
 
@@ -38,14 +40,24 @@ export class PluginUiServer extends HomebridgePluginUiServer {
     try {
       return await this.service.discoverDevices();
     } catch (e: unknown) {
-      if (e instanceof UnauthenticatedError) {
-        throw new RequestError('Not authenticated', { status: 401 });
-      }
-
-      const message = getErrorMessage(e);
-      throw new RequestError(message, { status: 500 });
+      throw toRequestError(e);
     }
   }
+
+  async debugInfo(config?: WinixPlatformConfig): Promise<DebugInfo> {
+    try {
+      return await this.service.getDebugInfo(config);
+    } catch (e: unknown) {
+      throw toRequestError(e);
+    }
+  }
+}
+
+function toRequestError(error: unknown): RequestError {
+  if (error instanceof UnauthenticatedError) {
+    return new RequestError('Not authenticated', { status: 401 });
+  }
+  return new RequestError(getErrorMessage(error), { status: 500 });
 }
 
 function getErrorMessage(error: unknown) {
