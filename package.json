@@ -54,15 +54,12 @@
   },
   "keywords": [
     "homebridge-plugin",
-    "c545",
-    "c909",
-    "c610",
+    "homebridge",
+    "homekit",
     "winix",
-    "winix c545",
-    "winix c909",
-    "winix c610",
     "winix purifier",
-    "winix air purifier"
+    "winix air purifier",
+    "air purifier"
   ],
   "dependencies": {
     "@homebridge/plugin-ui-utils": "1.0.3",
