@@ -1,249 +1,160 @@
-# homebridge-winix-purifiers
+<p align="center">
+  <img src="https://raw.githubusercontent.com/regaw-leinad/homebridge-winix-purifiers/main/assets/icon.png" alt="Winix" width="120">
+</p>
 
-[![verified-by-homebridge](https://img.shields.io/badge/homebridge-verified-blueviolet?style=for-the-badge&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
-[![NPM Version](https://img.shields.io/npm/v/homebridge-winix-purifiers?style=for-the-badge&label=npm&logo=npm)](https://www.npmjs.com/package/homebridge-winix-purifiers)
-[![npm](https://img.shields.io/npm/dt/homebridge-winix-purifiers?logo=icloud&style=for-the-badge)](https://www.npmjs.com/package/homebridge-winix-purifiers)
+<h1 align="center">Winix Air Purifiers for Homebridge</h1>
 
-[Homebridge](https://homebridge.io) support for [Winix](https://www.winixamerica.com) air purifiers.
+<p align="center">
+  Control and monitor your Winix air purifiers in Apple Home, with changes showing up the moment they happen.
+</p>
 
-## Table of Contents
+<p align="center">
+  <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://img.shields.io/badge/homebridge-verified-blueviolet?style=for-the-badge&logo=homebridge" alt="Verified by Homebridge"></a>
+  <a href="https://www.npmjs.com/package/homebridge-winix-purifiers"><img src="https://img.shields.io/npm/v/homebridge-winix-purifiers?style=for-the-badge&label=npm&logo=npm" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/homebridge-winix-purifiers"><img src="https://img.shields.io/npm/dt/homebridge-winix-purifiers?style=for-the-badge&logo=icloud" alt="npm downloads"></a>
+</p>
 
-* [Features](#features)
-* [Device Support](#device-support)
-* [Configuration](#configuration)
-    * [Alternate Winix Account Setup for Homebridge](#alternate-winix-account-setup-for-homebridge)
-    * [Important: Set Your Encryption Key](#important-set-your-encryption-key)
-    * [Homebridge Configuration UI](#homebridge-configuration-ui)
-    * [Manual Configuration](#manual-configuration)
-        * [Properties](#properties)
-        * [Encrypting Your Password](#encrypting-your-password-for-manual-setup-and-hoobs-users)
-* [FAQ](#faq)
-    * [Using HOOBS?](#using-hoobs)
-    * [Missing “Auto/Manual” switch in Home app?](#missing-automanual-switch-in-home-app)
-    * [Having issues moving your purifier to a room in the Home app with the same name?](#having-issues-moving-your-purifier-to-a-room-in-the-home-app-with-the-same-name)
-* [Acknowledgments](#acknowledgments)
+## Highlights
 
-## Features
+- **Live updates.** Press a button on the purifier, change something in the Winix app, or let Auto mode ramp the fan up, and the Home app follows. No waiting on a poll.
+- **Works with any Wi-Fi Winix purifier.** Each purifier gets the tiles it reports to Winix, so there is no supported-models list to wait on.
+- **Finds your purifiers for you.** Sign in once and every purifier on the account is added, and new ones show up on their own.
+- **Only the tiles you want.** Air quality, ambient light, Plasmawave, Auto, Sleep, child lock and the display light are each a switch in the settings.
+- **Filter life and a change alert.** Uses the filter period Winix reports for your purifier, with an alert at the percentage you choose.
+- **Looks after itself.** It stays signed in without you, and if the live connection drops, polling takes over and hands back when it returns.
 
-- **Dynamic Device Discovery**: Automatically discovers and configures Winix purifiers linked to your account.
-- **Control**: Power on/off, switch between sleep/auto/manual modes, and adjust airflow speed.
-- **Customization**: Optionally expose Air Quality, Ambient Light, Plasmawave, Auto Mode, Sleep Mode, Child Lock, and the
-  Display Light to HomeKit.
-- **Works With Your Model**: Each purifier gets the features it reports to Winix, so there is no model list to keep up.
-- **Filter Management**: Exposes the remaining filter life and provides an alert when it's time to change the filter,
-  configurable to trigger at a specified percentage of remaining filter life.
-- **Efficiency**: Polls the Winix API in the background on a configurable interval to minimize requests and keep state fresh.
-- **Reliability**: Automatically refreshes device list on a configurable interval to ensure devices are always
-  up-to-date.
-- **Seamless Authentication**: Automatically refreshes your Winix authentication token in the background, so you no
-  longer need to manually re-authorize every 30 days.
-- **Encrypted Storage**: Your Winix account password and refresh token are securely stored on disk using encryption,
-  keeping your credentials safe.
+Running Home Assistant too? See [Winix Air Purifiers for Home Assistant](https://github.com/regaw-leinad/homeassistant-winix-purifiers).
 
-## Device Support
+## Before you start
 
-Any Wi-Fi Winix air purifier that works with the Winix Smart app should work. The plugin reads what each purifier
-reports and sets up only the features that purifier has:
+> [!IMPORTANT]
+> **Use a separate Winix account for Homebridge.** Winix allows one active session per account, so sharing an account between the Winix app and Homebridge keeps logging one of them out.
+>
+> 1. Create a second Winix account with a different email.
+> 2. In the Winix app, share your purifiers from your main account to the new one.
+> 3. Use the new account when you set up this plugin.
+>
+> It's a tedious one-time step, and it saves you from fixing logins over and over. The [wiki has it step by step](https://github.com/regaw-leinad/homebridge-winix-purifiers/wiki/Alternate-Winix-Account:-Creating-and-Linking).
 
-| The purifier has    | In HomeKit                                                                        |
-|---------------------|-----------------------------------------------------------------------------------|
-| Power, mode, speed  | The air purifier, with Auto/Manual and fan speed.                                 |
-| Air quality         | Air quality sensor (`exposeAirQuality`), with PM2.5 when the purifier measures it. |
-| Plasmawave          | Plasmawave switch (`exposePlasmawave`).                                           |
-| Ambient light       | Ambient light sensor (`exposeAmbientLight`).                                      |
-| Display brightness  | Dimmable light for the display (`exposeDisplayLight`).                            |
-| Child lock          | Child Lock switch (`exposeChildLock`).                                            |
+## Installation
 
-A feature switched on in the config is skipped on purifiers that don't have it.
+In the Homebridge UI, open **Plugins**, search for **Winix Air Purifiers** and select **Install**.
 
-## Configuration
+Needs Node.js 22 or newer and Homebridge 1.7 or newer, including Homebridge 2.
 
-### Alternate Winix Account Setup for Homebridge
+## Setup
 
-Winix's system limits users to a single active session per account. When the same account is used simultaneously on the
-Winix app and Homebridge, it can lead to being logged out from one of the sessions. An alternate account dedicated to
-Homebridge prevents this issue, ensuring stable operation without frequent authentication disruptions.
+Open the plugin's settings in the Homebridge UI, sign in with your Winix account, and restart Homebridge. Every purifier on the account is added on its own.
 
-_**Yes, this is an annoying and tedious one-time setup, but it is well worth not having to continually fix
-authentication issues.**_
+<p align="center">
+  <img src="https://raw.githubusercontent.com/regaw-leinad/homebridge-winix-purifiers/main/assets/link-account.gif" alt="Linking a Winix account in the plugin settings">
+</p>
 
-To create and link an alternate Winix account, please follow the instructions in the
-[Alternate Winix Account: Creating and Linking](https://github.com/regaw-leinad/homebridge-winix-purifiers/wiki/Alternate-Winix-Account:-Creating-and-Linking)
-Wiki page.
+> [!TIP]
+> Set the `WINIX_ENCRYPTION_KEY` environment variable for Homebridge to your own secret. Your Winix password and login token are stored encrypted, and without this variable they are encrypted with a default key that is the same for everyone. The [Homebridge wiki](https://github.com/homebridge/homebridge/wiki) covers setting environment variables.
 
-### Important: Set Your Encryption Key
+Using HOOBS, or editing `config.json` by hand? See [Manual configuration](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/manual-configuration.md).
 
-For added security, you should set the `WINIX_ENCRYPTION_KEY` environment variable when running Homebridge. This will
-allow you to use your own custom encryption key string to protect your stored password and refresh token. If this
-variable is not set, the plugin will use a static default key, which is less secure. Directions for setting custom
-environment variables can be found in the [Homebridge documentation](https://github.com/homebridge/homebridge/wiki).
+## What you get
 
-### Homebridge Configuration UI
+Each purifier is one accessory. The air purifier tile is always there. The rest are off until you turn them on in the settings, and a tile is skipped on purifiers that don't have the feature.
 
-Easily configure the plugin through the [Homebridge Config UI X](https://www.npmjs.com/package/homebridge-config-ui-x).
-Simply provide your Winix account credentials for automatic device discovery and provisioning.
+| Tile | In the Home app | Setting |
+|------|-----------------|---------|
+| Air purifier | Power, Auto or Manual, and fan speed: Sleep, Low, Medium, High, Turbo | Always on |
+| Filter | Filter life remaining and a change-filter alert, on the purifier tile | Always on |
+| Air quality | Air quality sensor, with PM2.5 when the purifier measures it | Air Quality Sensor |
+| Ambient light | Light sensor, in lux | Ambient Light Sensor |
+| Plasmawave | Switch | Plasmawave Switch |
+| Auto | Switch for Auto mode, handy for scenes and automations | Auto Switch |
+| Sleep | Switch for Sleep mode | Sleep Switch |
+| Display light | Dimmable light for the purifier's display: off, low, medium, high | Display Light |
+| Child lock | Switch | Child Lock Switch |
 
-<img src="./assets/link-account.gif" alt="Link Account" />
+## Options
+
+| Option | Default | What it does |
+|--------|---------|--------------|
+| Filter Replacement Indicator Percentage | 10 | Filter life at or below this turns on the change-filter alert. |
+| Live Updates | On | Listens for changes from Winix as they happen. Turn it off to use polling only. |
+| Live Report Interval | 300 seconds | With live updates on, how often each purifier is asked for a full reading. Minimum 60. |
+| Poll Interval | 90 seconds | How often to ask Winix for status when polling. It can be raised but not lowered, because Winix rate limits status requests per purifier. |
+| Device Refresh Interval | 60 minutes | How often to check your Winix account for added or removed purifiers. |
+
+Each purifier can also have its own names and serial number under **Device Overrides**.
+
+## How updates work
+
+The plugin keeps a live connection to Winix, the same one the Winix app uses. Winix pushes a message whenever a purifier changes, and the Home app shows it right away. Every 5 minutes the plugin also asks each purifier for a full reading, to pick up slow drift in the sensors.
+
+If the live connection can't be opened or stays down, the plugin polls instead (every 90 seconds by default) and switches back on its own when the connection returns. Changes you make from the Home app always show immediately.
+
+A purifier that is unplugged or off Wi-Fi shows **No Response** instead of its last state.
+
+## Troubleshooting
 
 <details>
-<summary><h3>Manual Configuration</h3></summary>
+<summary><b>I keep getting logged out, or purifiers stop responding</b></summary>
 
-While not recommended, if manual setup is required, add the following to the `platforms` section of your `config.json`:
-
-```json
-{
-  "platforms": [
-    {
-      "exposeAirQuality": true,
-      "exposeAmbientLight": true,
-      "exposePlasmawave": false,
-      "exposeAutoSwitch": false,
-      "exposeSleepSwitch": false,
-      "exposeDisplayLight": false,
-      "exposeChildLock": false,
-      "filterReplacementIndicatorPercentage": 10,
-      "liveUpdates": true,
-      "liveReportIntervalSeconds": 300,
-      "pollIntervalSeconds": 90,
-      "deviceRefreshIntervalMinutes": 60,
-      "auth": {
-        "username": "your-email@domain.com",
-        "password": "<encrypted-winix-password> (see below)",
-        "userId": "f470ce5f-6b8e-44b4-a6db-b7f4d4c6f851"
-      },
-      "deviceOverrides": [
-        {
-          "deviceId": "123ABC456DEF_abc123xyz",
-          "serialNumber": "WNXAI12345678",
-          "nameDevice": "Living Room Air Purifier"
-        },
-        {
-          "deviceId": "789XYZ987VWX_xyz789abc",
-          "serialNumber": "WNXAI87654321",
-          "nameDevice": "Bedroom Air Purifier",
-          "nameAutoSwitch": "My Auto Switch"
-        }
-      ],
-      "platform": "WinixPurifiers"
-    }
-  ]
-}
-
-```
-
-#### Properties
-
-| Name                                       | Default Value      | Note                                                                                                                     |
-|--------------------------------------------|--------------------|--------------------------------------------------------------------------------------------------------------------------|
-| `exposeAirQuality`                         | `false`            | Whether to expose the air quality sensors to HomeKit.                                                                    |
-| `exposeAmbientLight`                       | `false`            | Whether to expose the ambient light sensors to HomeKit.                                                                  |
-| `exposePlasmawave`                         | `false`            | Whether to expose switches for Plasmawave on/off.                                                                        |
-| `exposeAutoSwitch`                         | `false`            | Whether to expose switches for Auto mode on/off.                                                                         |
-| `exposeSleepSwitch`                        | `false`            | Whether to expose switches for Sleep mode on/off.                                                                        |
-| `exposeDisplayLight`                       | `false`            | Whether to expose the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit.   |
-| `exposeChildLock`                          | `false`            | Whether to expose switches for Child Lock on/off, on purifiers with a child lock.                                        |
-| `filterReplacementIndicatorPercentage`     | `10`               | Percentage of filter life remaining to trigger a filter replacement alert.                                               |
-| `liveUpdates`                              | `true`             | Receive changes from Winix as they happen, the way the Winix app does. Falls back to polling whenever the live connection is not working. |
-| `liveReportIntervalSeconds`                | `300`              | With live updates on, how often to ask each purifier for a full report, which keeps slow readings such as ambient light current. Minimum 60. |
-| `pollIntervalSeconds`                      | `90`               | Time, in seconds, for how often to poll the Winix API for device state updates when live updates are off or not working. Minimum 90 (Winix rate limits each device). |
-| `deviceRefreshIntervalMinutes`             | `60`               | Time, in minutes, for how often to poll Winix to refresh the device list.                                                |
-| `auth.username`                            | `""`               | Your Winix account username (email). This field is meant to be read-only in the UI.                                      |
-| `auth.password`                            | `""`               | Your Winix account password (encrypted). This field is meant to be read-only in the UI. See below for manual generation. |
-| `auth.userId`                              | `""`               | Your Winix user ID for the Cognito User Pool. This field is meant to be read-only after being generated in the UI.       |
-| `deviceOverrides[].deviceId`               | `"<deviceId>"`     | The ID of the device.                                                                                                    |
-| `deviceOverrides[].serialNumber`           | `"WNXAI00000000"`  | The serial number of the device. Optional.                                                                               |
-| `deviceOverrides[].nameDevice`             | `"<Winix Alias>"`  | The display name of the device. Optional.                                                                                |
-| `deviceOverrides[].nameAirQualitySensor`   | `"Air Quality"`    | The display name of the air quality sensor. Optional.                                                                    |
-| `deviceOverrides[].nameAmbientLightSensor` | `"Ambient Light"`  | The display name of the ambient light sensor. Optional.                                                                  |
-| `deviceOverrides[].namePlasmawaveSwitch`   | `"Plasmawave"`     | The display name of the Plasmawave switch. Optional.                                                                     |
-| `deviceOverrides[].nameAutoSwitch`         | `"Auto Mode"`      | The display name of the Auto switch. Optional.                                                                           |
-| `deviceOverrides[].nameSleepSwitch`        | `"Sleep"`          | The display name of the Sleep switch. Optional.                                                                          |
-| `deviceOverrides[].nameDisplayLight`       | `"Display Light"`  | The display name of the display light. Optional.                                                                         |
-| `deviceOverrides[].nameChildLock`          | `"Child Lock"`     | The display name of the Child Lock switch. Optional.                                                                     |
-| `platform`                                 | `"WinixPurifiers"` | Must always be `"WinixPurifiers"` in order for the plugin to load this config.                                           |
+This is usually the one-session limit. Use a [separate Winix account](#before-you-start).
 
 </details>
 
 <details>
-<summary><h3>Encrypting Your Password (For Manual Setup and HOOBS Users)</h3></summary>
+<summary><b>A purifier shows No Response</b></summary>
 
-If you're configuring the plugin manually or using HOOBS, you need to store your Winix password securely in the
-configuration file. To do this, you must first encrypt your password using the provided `encrypt-password` script.
-
-#### Steps to encrypt your password:
-
-1. **Clone the repository**:
-
-You’ll need to clone this plugin's repository locally to run the encryption script. Make sure you have **Node.js 22+**
-installed on your machine.
-
-```bash
-git clone https://github.com/regaw-leinad/homebridge-winix-purifiers.git
-cd homebridge-winix-purifiers
-```
-
-2. **Run the encryption command**:
-
-Use the following command in your terminal:
-
-```bash
-npm run encrypt-password <winix-password> <your-encryption-key>
-```
-
-Replace `<winix-password>` with your actual Winix account password and `<your-encryption-key>` with the key you plan to
-use.
-
-3. **Update your configuration**:
-
-The script will output your encrypted password. Copy the result and paste it into the `password` field in your
-`config.json` under the `auth` section:
-
-```json
-{
-  "auth": {
-    "username": "your-email@domain.com",
-    "userId": "f470ce5f-6b8e-44b4-a6db-b7f4d4c6f851",
-    "password": "<encrypted-password>"
-  }
-}
-```
-
-This ensures that your password is securely stored within the configuration file.
+Winix reports it isn't connected, usually because it's unplugged or off Wi-Fi. Check the purifier in the Winix app.
 
 </details>
-
-## FAQ
 
 <details>
-<summary><h3>Using HOOBS?</h3></summary>
+<summary><b>The switches are all named "Switch"</b></summary>
 
-If you're using [HOOBS](https://hoobs.org), you can install the plugin directly from the HOOBS interface. You will not
-be able to use the custom configuration UI, since it is not supported in HOOBS. You will need to use the manual
-configuration method. Please see
-[this issue](https://github.com/regaw-leinad/homebridge-winix-purifiers/issues/16#issuecomment-2241786391) for more
-details on obtaining the required `auth` values. See
-[Encrypting Your Password](#encrypting-your-password-for-manual-setup-and-hoobs-users) for instructions on encrypting
-your Winix password.
+Restart Homebridge. The Home app sometimes shows generic names the first time an accessory is added.
 
 </details>
 
-### Missing “Auto/Manual” switch in Home app?
+<details>
+<summary><b>There is no Auto/Manual control in the Home app</b></summary>
 
-Please see [this issue](https://github.com/regaw-leinad/homebridge-winix-purifiers/issues/1) for more details.
+The Home app changes the purifier's controls once an accessory has more than one tile, for example with the air quality sensor turned on. Turn on the **Auto Switch** setting to get Auto as its own tile. There is more in [this issue](https://github.com/regaw-leinad/homebridge-winix-purifiers/issues/1).
 
-### Having issues moving your purifier to a room in the Home app with the same name?
+</details>
 
-Try moving the purifier to a room with a different name, then move it back to the desired room. For example, if you have
-a room named “Bedroom” and a purifier named “Bedroom”, try moving the purifier to a room named "Living Room", then move
-it to "Bedroom".
+<details>
+<summary><b>I can't move a purifier into a room with the same name</b></summary>
+
+Move it to a room with a different name first, then to the one you want. For example, a purifier named "Bedroom" goes to "Living Room", then to "Bedroom".
+
+</details>
+
+<details>
+<summary><b>Child lock or the display light won't change</b></summary>
+
+Like the Winix app, both only work while the purifier is on.
+
+</details>
+
+<details>
+<summary><b>The log shows "Winix API transient" warnings</b></summary>
+
+Those are brief Winix outages or rate limits. Purifiers keep their last state and recover on their own.
+
+</details>
+
+## Related projects
+
+- [homeassistant-winix-purifiers](https://github.com/regaw-leinad/homeassistant-winix-purifiers): the same purifiers in Home Assistant.
+- [winix-api](https://github.com/regaw-leinad/winix-api): the TypeScript library this plugin is built on.
 
 ## Acknowledgments
 
-- [@banzalik](https://github.com/banzalik) - wrote the
-  first [Winix C545 Homebridge plugin](https://github.com/banzalik/homebridge-winix-c545)
-- [@hfern](https://github.com/hfern) - wrote the
-  [Python Driver and CLI for the Winix C545 Air Purifier](https://github.com/hfern/winix) in Python, which this plugin's
-  [authentication system](https://github.com/regaw-leinad/winix-api) is heavily based on
-- [@jonnyborbs](https://github.com/jonnyborbs) - invaluable testing and feedback
-- [@martinianodl](https://github.com/martinianodl) - discovered the alternate Winix account setup for Homebridge
-- [@shyawnkarim](https://github.com/shyawnkarim) - all around good guy and initial plugin tester
+- [@banzalik](https://github.com/banzalik) wrote the first [Winix C545 Homebridge plugin](https://github.com/banzalik/homebridge-winix-c545).
+- [@hfern](https://github.com/hfern) wrote the [Python driver and CLI for the Winix C545](https://github.com/hfern/winix), which this plugin's [authentication](https://github.com/regaw-leinad/winix-api) is heavily based on.
+- [@jonnyborbs](https://github.com/jonnyborbs) for invaluable testing and feedback.
+- [@martinianodl](https://github.com/martinianodl) discovered the separate Winix account setup.
+- [@shyawnkarim](https://github.com/shyawnkarim), all around good guy and the first tester.
+
+## License
+
+[Apache 2.0](LICENSE)
