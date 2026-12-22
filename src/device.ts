@@ -1,9 +1,5 @@
-import {
-  Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, NoDataError, Plasmawave, Power,
-  RateLimitError, UpstreamUnavailableError, WinixClient,
-} from 'winix-api';
+import { Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, Power, WinixClient } from 'winix-api';
 import { DeviceLogger } from './logger';
-import { RequestWindow } from './request-window';
 
 export interface DeviceState extends DeviceStatus {
   // These fields are optional in DeviceStatus (model-dependent), but the plugin
@@ -14,32 +10,17 @@ export interface DeviceState extends DeviceStatus {
   ambientLight: number;
 }
 
-const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const COMMAND_DELAY_MS = 1500;
-const UNREACHABLE_THRESHOLD = 3;
-// Winix blocks a device's status after about 10 requests in 10 minutes; stay under it, refreshes included.
-const STATUS_WINDOW_MS = 10 * 60 * 1000;
-const STATUS_REQUESTS_PER_WINDOW = 8;
-// Used when Winix sends no Retry-After.
-const DEFAULT_RATE_LIMIT_PAUSE_MS = 10 * 60 * 1000;
-// Winix keeps a device blocked a little past its Retry-After.
-const RATE_LIMIT_MARGIN_MS = 30 * 1000;
-const FAILED_FETCH_RETRY_MS = 90 * 1000;
 
 export class Device {
 
   private state: DeviceState;
   private hasReceivedData = false;
-  private pollTimer: NodeJS.Timeout | null = null;
-  private consecutiveFailures = 0;
-  private rateLimitedUntil = 0;
-  private readonly statusWindow = new RequestWindow(STATUS_REQUESTS_PER_WINDOW, STATUS_WINDOW_MS);
-  private onUpdate: (() => void) | null = null;
+  private reachable = true;
   private readonly knownAttributes: Set<string>;
 
   constructor(
     private readonly deviceId: string,
-    private readonly pollIntervalMs: number,
     private readonly log: DeviceLogger,
     private readonly client: WinixClient,
     savedAttributes: string[] = [],
@@ -75,42 +56,18 @@ export class Device {
   }
 
   isReachable(): boolean {
-    return this.hasReceivedData && this.consecutiveFailures < UNREACHABLE_THRESHOLD;
+    return this.hasReceivedData && this.reachable;
   }
 
-  async initialFetch(): Promise<void> {
-    try {
-      this.log.debug('device:initialFetch()');
-      this.applyStatus(await this.fetchStatus());
-      this.log.debug('device:initialFetch()', JSON.stringify(this.state));
-    } catch (e: unknown) {
-      if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
-        this.log.warn(`device:initialFetch() ${e.constructor.name}, using defaults (will retry soon)`);
-        return;
-      }
-      this.log.warn('device:initialFetch() failed, using defaults:', (e as Error).message);
-    }
+  apply(status: Partial<DeviceStatus>): void {
+    Object.assign(this.state, status);
+    Object.keys(status.attributes ?? {}).forEach(attribute => this.knownAttributes.add(attribute));
+    this.hasReceivedData = true;
+    this.reachable = true;
   }
 
-  startPolling(onUpdate: () => void): void {
-    this.onUpdate = onUpdate;
-    // Stagger the first poll so devices don't all hit the API at once. If initialFetch
-    // failed, the device is unreachable in HomeKit until a poll succeeds, so retry sooner.
-    const delay = this.hasReceivedData
-      ? Math.floor(Math.random() * this.pollIntervalMs)
-      : Math.min(FAILED_FETCH_RETRY_MS, this.pollIntervalMs);
-    this.schedulePoll(delay);
-  }
-
-  resetPollTimer(delayMs = 3000): void {
-    this.schedulePoll(delayMs);
-  }
-
-  stopPolling(): void {
-    if (this.pollTimer) {
-      clearTimeout(this.pollTimer);
-      this.pollTimer = null;
-    }
+  setReachable(reachable: boolean): void {
+    this.reachable = reachable;
   }
 
   // Getters - all synchronous, return from in-memory state
@@ -229,81 +186,6 @@ export class Device {
   }
 
   // Private methods
-
-  private applyStatus(status: DeviceStatus): void {
-    Object.assign(this.state, status);
-    Object.keys(status.attributes).forEach(attribute => this.knownAttributes.add(attribute));
-    this.hasReceivedData = true;
-    this.consecutiveFailures = 0;
-  }
-
-  private schedulePoll(delayMs: number): void {
-    if (this.pollTimer) {
-      clearTimeout(this.pollTimer);
-    }
-    this.pollTimer = setTimeout(() => this.poll(), Math.max(delayMs, this.statusWaitMs()));
-  }
-
-  private async fetchStatus(): Promise<DeviceStatus> {
-    const remainingMs = this.rateLimitRemainingMs();
-    if (remainingMs > 0) {
-      throw new RateLimitError(remainingMs);
-    }
-
-    this.statusWindow.record();
-    try {
-      return await this.client.getDeviceStatus(this.deviceId);
-    } catch (e: unknown) {
-      if (e instanceof RateLimitError) {
-        this.rateLimitedUntil = Date.now() + (e.retryAfterMs ?? DEFAULT_RATE_LIMIT_PAUSE_MS) + RATE_LIMIT_MARGIN_MS;
-      }
-      throw e;
-    }
-  }
-
-  private statusWaitMs(): number {
-    return Math.max(this.rateLimitRemainingMs(), this.statusWindow.waitMs());
-  }
-
-  private rateLimitRemainingMs(): number {
-    return Math.max(0, this.rateLimitedUntil - Date.now());
-  }
-
-  private async poll(): Promise<void> {
-    try {
-      this.log.debug('device:poll()');
-      this.applyStatus(await this.fetchStatus());
-      this.log.debug('device:poll()', JSON.stringify(this.state));
-      this.onUpdate?.();
-    } catch (e: unknown) {
-      if (e instanceof RateLimitError) {
-        const retryMs = Math.max(this.pollIntervalMs, this.rateLimitRemainingMs());
-        this.log.warn(`device:poll() rate limited by Winix, retrying in ${Math.round(retryMs / 1000)}s`);
-        this.schedulePoll(retryMs);
-        return;
-      }
-      // Transient upstream conditions (Winix "no data", 5xx, DNS/connect failures,
-      // malformed bodies). Keep last-known state and don't count toward unreachable.
-      if (e instanceof NoDataError || e instanceof UpstreamUnavailableError) {
-        this.log.debug(`device:poll() ${e.constructor.name}, retaining last-known state`);
-        this.schedulePoll(this.pollIntervalMs);
-        return;
-      }
-      this.consecutiveFailures++;
-      const backoffMs = Math.min(
-        this.pollIntervalMs * Math.pow(2, this.consecutiveFailures),
-        MAX_BACKOFF_MS,
-      );
-      const err = e as Error;
-      this.log.error(
-        `device:poll() error: ${err.constructor?.name ?? 'Error'}: ${err.message} ` +
-        `(retry in ${Math.round(backoffMs / 1000)}s)`,
-      );
-      this.schedulePoll(backoffMs);
-      return;
-    }
-    this.schedulePoll(this.pollIntervalMs);
-  }
 
   private async ensureOn(): Promise<boolean> {
     if (this.state.power === Power.On) {

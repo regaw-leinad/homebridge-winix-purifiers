@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RequestWindow } from '../src/request-window';
+import { RequestWindow } from '../../src/status/request-window';
 
 describe('RequestWindow', () => {
   it('should not wait while under the limit', () => {

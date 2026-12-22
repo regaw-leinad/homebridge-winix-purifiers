@@ -1,6 +1,6 @@
 import { CharacteristicValue, HAPStatus, PlatformAccessory, Service, WithUUID } from 'homebridge';
 import {
-  Airflow, Attribute, Brightness, ChildLock, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError,
+  Airflow, Attribute, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError,
 } from 'winix-api';
 import { airQualityLevel, AirQualityLevel } from './air-quality';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
@@ -9,13 +9,12 @@ import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
 import { debounce } from './debounce';
+import { StatusSource } from './status/status-source';
 
 const DEFAULT_FILTER_LIFE_MONTHS = 9;
 // How the Winix app turns a filter period in months into hours.
 const FILTER_HOURS_PER_MONTH = 30 * 24;
 const DEFAULT_FILTER_LIFE_REPLACEMENT_PERCENTAGE = 10;
-// Winix rate limits each purifier's status requests.
-const MIN_POLL_INTERVAL_SECONDS = 90;
 const MIN_AMBIENT_LIGHT = 0.0001;
 // HomeKit sends On and Brightness as separate writes when a light is turned on with the slider.
 const DISPLAY_LIGHT_BATCH_MS = 250;
@@ -26,6 +25,7 @@ export class WinixPurifierAccessory {
   private readonly Characteristic = this.platform.Characteristic;
 
   readonly device: Device;
+  private readonly deviceId: string;
   private readonly servicesInUse: Set<Service>;
   private readonly characteristics: CharacteristicManager;
 
@@ -51,16 +51,12 @@ export class WinixPurifierAccessory {
     private readonly accessory: PlatformAccessory<DeviceContext>,
     readonly override: DeviceOverride | undefined,
     private readonly log: DeviceLogger,
+    private readonly source: StatusSource,
   ) {
     const { deviceId, deviceAlias } = accessory.context.device;
 
-    const configuredSeconds = config.pollIntervalSeconds ?? MIN_POLL_INTERVAL_SECONDS;
-    const effectiveSeconds = Math.max(configuredSeconds, MIN_POLL_INTERVAL_SECONDS);
-    if (effectiveSeconds > configuredSeconds) {
-      this.log.info(`Poll interval raised from ${configuredSeconds}s to ${effectiveSeconds}s, the minimum that stays under Winix's rate limit`);
-    }
-    const pollIntervalMs = effectiveSeconds * 1000;
-    this.device = new Device(deviceId, pollIntervalMs, this.log, this.platform.client, accessory.context.attributes);
+    this.deviceId = deviceId;
+    this.device = new Device(deviceId, this.log, this.platform.client, accessory.context.attributes);
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
@@ -107,9 +103,19 @@ export class WinixPurifierAccessory {
   }
 
   async initialize(): Promise<void> {
-    await this.device.initialFetch();
+    await this.source.watch(this.deviceId, {
+      status: status => this.onStatus(status),
+      reachable: reachable => this.device.setReachable(reachable),
+    }, this.log);
+  }
+
+  stop(): void {
+    this.source.unwatch(this.deviceId);
+  }
+
+  private onStatus(status: Partial<DeviceStatus>): void {
+    this.device.apply(status);
     this.onDeviceUpdate();
-    this.device.startPolling(() => this.onDeviceUpdate());
   }
 
   private onDeviceUpdate(): void {
@@ -270,7 +276,7 @@ export class WinixPurifierAccessory {
     this.log.debug(`accessory:setActiveState(${state})`, power);
     await this.device.setPower(power);
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   getCurrentState(): CharacteristicValue {
@@ -292,7 +298,7 @@ export class WinixPurifierAccessory {
     this.log.debug(`accessory:setTargetState(${state})`, newMode);
     await this.device.setMode(newMode);
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   getRotationSpeed(): CharacteristicValue {
@@ -315,7 +321,7 @@ export class WinixPurifierAccessory {
     }
     // Revert from last-known state: no API call, so it works while the device is rate limited.
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   async setRotationSpeed(state: CharacteristicValue): Promise<void> {
@@ -329,7 +335,7 @@ export class WinixPurifierAccessory {
 
     await this.device.setAirflow(airflow);
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   getAirQuality(): CharacteristicValue {
@@ -425,7 +431,7 @@ export class WinixPurifierAccessory {
     this.log.debug(`accessory:setPlasmawave(${state}):`, plasmawave);
     await this.device.setPlasmawave(plasmawave);
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   getAmbientLight(): CharacteristicValue {
@@ -476,7 +482,7 @@ export class WinixPurifierAccessory {
     this.log.debug(`accessory:setSleepSwitchState(${state})`, airflow);
     await this.device.setAirflow(airflow);
     this.sendHomekitUpdate();
-    this.device.resetPollTimer();
+    this.source.refresh(this.deviceId);
   }
 
   getFilterLifeLevel(): CharacteristicValue {
