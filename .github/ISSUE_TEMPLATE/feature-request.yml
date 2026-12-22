@@ -1,0 +1,22 @@
+name: Feature or model request
+description: Something the plugin doesn't do yet, or a purifier it doesn't fully support
+labels: [enhancement]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What you'd like
+      description: What you want to be able to do in the Home app, and why.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Purifier model
+      description: If this is about a particular model, as shown in the Winix app or on the purifier.
+      placeholder: Tower XQ
+  - type: textarea
+    id: winix-app
+    attributes:
+      label: What the Winix app shows
+      description: For a control or reading the plugin is missing, describe it as it appears in the Winix app. A screenshot helps.

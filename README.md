@@ -99,6 +99,7 @@ Move it to a room with a different name first, then to the one you want.
 
 - [Using a separate Winix account](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/separate-winix-account.md): the step-by-step.
 - [Manual configuration](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/manual-configuration.md): every option, `config.json`, password encryption and HOOBS.
+- [Reporting a bug](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/reporting-a-bug.md): what to include and where to find it.
 - [Winix Air Purifiers for Home Assistant](https://github.com/regaw-leinad/homeassistant-winix-purifiers): the same purifiers in Home Assistant.
 - [winix-api](https://github.com/regaw-leinad/winix-api): the TypeScript library this plugin is built on.
 
