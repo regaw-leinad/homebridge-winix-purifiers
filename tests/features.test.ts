@@ -28,15 +28,21 @@ const TILES_BEFORE_DETECTION = {
   exposeAutoSwitch: true,
   exposeSleepSwitch: true,
 };
-const EVERYTHING = { ...TILES_BEFORE_DETECTION, exposeDisplayLight: true, exposeChildLock: true };
+const EVERYTHING = {
+  ...TILES_BEFORE_DETECTION, exposeDisplayLight: true, exposeChildLock: true, exposePollutionLamp: true, exposeUV: true,
+};
+// A real status with the two attributes no purifier we have reports.
+const XQ = { ...C710, A09: '1', A10: '0' };
 
-const { AirQuality, Brightness, FilterLifeLevel, On, PM2_5Density } = hap.Characteristic;
+const { AirQuality, Brightness, FilterLifeLevel, On, PM10Density, PM2_5Density } = hap.Characteristic;
 const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
   airQuality: [hap.Service.AirQualitySensor, 'air-quality-sensor'],
   plasmawave: [hap.Service.Switch, 'switch-plasmawave'],
   ambientLight: [hap.Service.LightSensor, 'light-sensor-ambient'],
   displayLight: [hap.Service.Lightbulb, 'light-display'],
   childLock: [hap.Service.Switch, 'switch-child-lock'],
+  pollutionLamp: [hap.Service.Switch, 'switch-pollution-lamp'],
+  uv: [hap.Service.Switch, 'switch-uv'],
   autoSwitch: [hap.Service.Switch, 'switch-auto'],
   sleepSwitch: [hap.Service.Switch, 'switch-sleep'],
 };
@@ -121,7 +127,16 @@ describe('features from what the purifier reports', () => {
       expect(!!tile(accessory, 'ambientLight')).toBe(listed('S14'));
       expect(!!tile(accessory, 'displayLight')).toBe(listed('A16'));
       expect(!!tile(accessory, 'childLock')).toBe(listed('A08'));
+      expect(!!tile(accessory, 'pollutionLamp')).toBe(listed('A09'));
+      expect(!!tile(accessory, 'uv')).toBe(listed('A10'));
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(listed('S04'));
+    });
+
+    it('reports PM10 only when it sends a measurement', async () => {
+      const { accessory } = await start(statusFor(model), { modelId });
+      const sendsLevel = (model.attributes.S06 ?? '').startsWith('0');
+
+      expect(tile(accessory, 'airQuality')!.testCharacteristic(PM10Density)).toBe(listed('S06') && !sendsLevel);
     });
 
     it('shows its best and worst air quality as Good and Poor', async () => {
@@ -205,13 +220,99 @@ describe('features from what the purifier reports', () => {
 
     it('applies every name the settings screen can save', async () => {
       const override = Object.fromEntries(nameKeys.map(key => [key, `Custom ${key}`]));
-      const { accessory } = await start(C710, { modelId: 'C710_US', modelName: 'C710', override: { serialNumber: 'x', ...override } });
+      const { accessory } = await start(XQ, { modelId: 'C710_US', modelName: 'C710', override: { serialNumber: 'x', ...override } });
 
       const tileNames = accessory.services.map(s => s.getCharacteristic(hap.Characteristic.Name).value);
-      expect(nameKeys).toHaveLength(7);
+      expect(nameKeys).toHaveLength(9);
       for (const key of nameKeys) {
         expect(tileNames).toContain(`Custom ${key}`);
       }
+    });
+  });
+
+  describe('PM10', () => {
+    const TITAN = { ...C545, S05: '01', S06: '37' };
+    const T500 = { ...C545, S05: '02', S06: '02' };
+    const pm10 = (accessory: PlatformAccessory) => tile(accessory, 'airQuality')!.getCharacteristic(PM10Density);
+
+    it('shows the measurement and follows it', async () => {
+      const { accessory } = await start(TITAN, { modelId: 'TITAN' });
+      expect(pm10(accessory).value).toBe(37);
+
+      winix.attributes.S06 = '120';
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(pm10(accessory).value).toBe(120);
+    });
+
+    it('is left off a purifier that sends its PM10 level instead', async () => {
+      const { accessory } = await start(T500, { modelId: 'T500_AU' });
+      expect(tile(accessory, 'airQuality')!.testCharacteristic(PM10Density)).toBe(false);
+    });
+
+    it('is known from the catalog at a restart while Winix is not answering', async () => {
+      const first = await start(TITAN, { modelId: 'TITAN' });
+      tile(first.accessory, 'airQuality')!.removeCharacteristic(pm10(first.accessory));
+
+      winix.failStatus = 503;
+      const second = await start(TITAN, { modelId: 'TITAN', accessory: first.accessory });
+
+      expect(tile(second.accessory, 'airQuality')!.testCharacteristic(PM10Density)).toBe(true);
+    });
+
+    it('stays off at a restart for a purifier that sends its level', async () => {
+      const first = await start(T500, { modelId: 'T500_AU' });
+
+      winix.failStatus = 503;
+      const second = await start(T500, { modelId: 'T500_AU', accessory: first.accessory });
+
+      expect(tile(second.accessory, 'airQuality')!.testCharacteristic(PM10Density)).toBe(false);
+    });
+  });
+
+  describe.each([
+    ['pollution lamp', 'pollutionLamp', 'A09'],
+    ['UV', 'uv', 'A10'],
+  ] as const)('%s switch', (_, name, attribute) => {
+    it('shows the state', async () => {
+      const on = await start({ ...XQ, [attribute]: '1' });
+      expect(tile(on.accessory, name)!.getCharacteristic(On).value).toBe(true);
+
+      const off = await start({ ...XQ, [attribute]: '0' });
+      expect(tile(off.accessory, name)!.getCharacteristic(On).value).toBe(false);
+    });
+
+    it('turns on and off without a status request', async () => {
+      const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
+      const toggle = tile(accessory, name)!.getCharacteristic(On);
+
+      expect(await hapWrite(toggle, true)).toBe(0);
+      expect(toggle.value).toBe(true);
+      expect(await hapWrite(toggle, false)).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(winix.controlRequests()).toEqual([`${attribute}:1`, `${attribute}:0`]);
+      expect(winix.statusRequests()).toBe(0);
+    });
+
+    it('never turns the purifier on', async () => {
+      const { accessory, hapWrite } = await start({ ...XQ, A02: '0', [attribute]: '0' });
+
+      await hapWrite(tile(accessory, name)!.getCharacteristic(On), true);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(winix.controlRequests()).toEqual([`${attribute}:1`]);
+    });
+
+    it('fails the HomeKit write when Winix rejects it', async () => {
+      const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
+      winix.failControl[attribute] = 503;
+
+      expect(await hapWrite(tile(accessory, name)!.getCharacteristic(On), true)).not.toBe(0);
+    });
+
+    it('is left off unless switched on in the config', async () => {
+      const { accessory } = await start(XQ, { config: TILES_BEFORE_DETECTION });
+      expect(tile(accessory, name)).toBeUndefined();
     });
   });
 

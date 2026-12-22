@@ -15,6 +15,8 @@ export interface DeviceOverride {
   nameSleepSwitch?: string;
   nameDisplayLight?: string;
   nameChildLock?: string;
+  namePollutionLamp?: string;
+  nameUV?: string;
 }
 
 export interface WinixPlatformConfig {
@@ -26,6 +28,8 @@ export interface WinixPlatformConfig {
   exposeSleepSwitch?: boolean;
   exposeDisplayLight?: boolean;
   exposeChildLock?: boolean;
+  exposePollutionLamp?: boolean;
+  exposeUV?: boolean;
   filterReplacementIndicatorPercentage?: number;
   liveUpdates?: boolean;
   liveReportIntervalSeconds?: number;

@@ -38,12 +38,14 @@ The rest are optional and turned on in the plugin's settings. A tile is skipped 
 
 | Tile | In the Home app |
 |------|-----------------|
-| Air quality | Air quality sensor, with PM2.5 when the purifier measures it |
+| Air quality | Air quality sensor, with PM2.5 and PM10 when the purifier measures them |
 | Ambient light | Light sensor |
 | PlasmaWave | Switch |
 | Auto, Sleep | A switch for each mode, handy in scenes and automations |
 | Display light | Dimmable light for the purifier's display |
 | Child lock | Switch |
+| Pollution lamp | Switch for the air quality indicator light |
+| UV | Switch |
 
 ## Live device updates
 

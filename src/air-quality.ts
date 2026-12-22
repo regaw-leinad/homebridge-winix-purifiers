@@ -22,6 +22,16 @@ const LEVEL_BY_AIR_QUALITY: Record<AirQuality, AirQualityLevel> = {
 };
 
 /**
+ * PM10 in µg/m³, from S06. Some models send their PM10 level there ("01" to "03"); measurements aren't zero-padded.
+ */
+export function pm10Density(raw: string | undefined): number | undefined {
+  if (raw === undefined || !/^\d+$/.test(raw) || (raw.length > 1 && raw.startsWith('0'))) {
+    return undefined;
+  }
+  return Number(raw);
+}
+
+/**
  * The purifier's air quality, from its gas sensor (S07) when it has one, else from its AQI (A05).
  * aqiValues are the model's AQI values from Winix's catalog, best first.
  */

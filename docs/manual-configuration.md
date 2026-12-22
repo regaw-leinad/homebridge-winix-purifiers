@@ -18,6 +18,8 @@ Add this to the `platforms` section:
       "exposeSleepSwitch": false,
       "exposeDisplayLight": false,
       "exposeChildLock": false,
+      "exposePollutionLamp": false,
+      "exposeUV": false,
       "filterReplacementIndicatorPercentage": 10,
       "liveUpdates": true,
       "liveReportIntervalSeconds": 300,
@@ -57,6 +59,8 @@ Add this to the `platforms` section:
 | `exposeSleepSwitch` | `false` | Add a switch for Sleep mode. |
 | `exposeDisplayLight` | `false` | Add the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit. |
 | `exposeChildLock` | `false` | Add a Child Lock switch, on purifiers with a child lock. |
+| `exposePollutionLamp` | `false` | Add a switch for the air quality indicator light, on purifiers with one. |
+| `exposeUV` | `false` | Add a UV switch, on purifiers with UV. |
 | `filterReplacementIndicatorPercentage` | `10` | Filter life at or below this turns on the change-filter alert. |
 | `liveUpdates` | `true` | Receive changes from Winix as they happen. Falls back to polling whenever the live connection is not working. |
 | `liveReportIntervalSeconds` | `300` | With live updates on, how often to ask each purifier for a full reading. Minimum 60. |
@@ -70,11 +74,13 @@ Add this to the `platforms` section:
 | `deviceOverrides[].nameDevice` | The name in the Winix app | Name of the purifier. |
 | `deviceOverrides[].nameAirQualitySensor` | `"Air Quality"` | Name of the air quality sensor. |
 | `deviceOverrides[].nameAmbientLightSensor` | `"Ambient Light"` | Name of the ambient light sensor. |
-| `deviceOverrides[].namePlasmawaveSwitch` | `"Plasmawave"` | Name of the PlasmaWave switch. |
+| `deviceOverrides[].namePlasmawaveSwitch` | `"PlasmaWave"` | Name of the PlasmaWave switch. |
 | `deviceOverrides[].nameAutoSwitch` | `"Auto Mode"` | Name of the Auto switch. |
 | `deviceOverrides[].nameSleepSwitch` | `"Sleep"` | Name of the Sleep switch. |
 | `deviceOverrides[].nameDisplayLight` | `"Display Light"` | Name of the display light. |
 | `deviceOverrides[].nameChildLock` | `"Child Lock"` | Name of the Child Lock switch. |
+| `deviceOverrides[].namePollutionLamp` | `"Pollution Lamp"` | Name of the Pollution Lamp switch. |
+| `deviceOverrides[].nameUV` | `"UV"` | Name of the UV switch. |
 
 ## Encryption key
 

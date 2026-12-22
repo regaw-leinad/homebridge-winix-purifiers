@@ -1,4 +1,6 @@
-import { Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, Power, WinixClient } from 'winix-api';
+import {
+  Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, PollutionLamp, Power, UV, WinixClient,
+} from 'winix-api';
 import { CommandHold } from './command-hold';
 import { DeviceLogger } from './logger';
 
@@ -179,6 +181,16 @@ export class Device {
   async setChildLock(value: ChildLock): Promise<void> {
     this.log.debug('device:setChildLock()', value);
     await this.command({ childLock: value }, () => this.client.setChildLock(this.deviceId, value));
+  }
+
+  async setPollutionLamp(value: PollutionLamp): Promise<void> {
+    this.log.debug('device:setPollutionLamp()', value);
+    await this.command({ pollutionLamp: value }, () => this.client.setPollutionLamp(this.deviceId, value));
+  }
+
+  async setUV(value: UV): Promise<void> {
+    this.log.debug('device:setUV()', value);
+    await this.command({ uv: value }, () => this.client.setUV(this.deviceId, value));
   }
 
   async setBrightness(value: Brightness): Promise<void> {
