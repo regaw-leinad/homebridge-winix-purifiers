@@ -46,10 +46,6 @@ Needs Node.js 22 or newer and Homebridge 1.7 or newer, including Homebridge 2.
 
 Open the plugin's settings in the Homebridge UI, sign in with your Winix account, and restart Homebridge. Every purifier on the account is added on its own.
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/regaw-leinad/homebridge-winix-purifiers/main/assets/link-account.gif" alt="Linking a Winix account in the plugin settings">
-</p>
-
 > [!TIP]
 > Set the `WINIX_ENCRYPTION_KEY` environment variable for Homebridge to your own secret. Your Winix password and login token are stored encrypted, and without this variable they are encrypted with a default key that is the same for everyone. The [Homebridge wiki](https://github.com/homebridge/homebridge/wiki) covers setting environment variables.
 
