@@ -39,7 +39,7 @@
     "encrypt-password": "ts-node ./script/encrypt-password.ts",
     "install:ui": "yarn --cwd ./src/homebridge-ui/ui",
     "lint": "yarn lint:server && yarn lint:ui",
-    "lint:server": "eslint ./src/**.ts --max-warnings=0",
+    "lint:server": "eslint \"./src/**/*.ts\" --ignore-pattern \"src/homebridge-ui/**\" --max-warnings=0",
     "lint:ui": "eslint ./src/homebridge-ui/**/**.ts --max-warnings=0",
     "postversion": "git push && git push --tags && yarn clean",
     "prepublishOnly": "yarn validate",
