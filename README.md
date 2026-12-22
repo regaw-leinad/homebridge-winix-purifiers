@@ -56,7 +56,7 @@ The plugin listens to Winix the same way the Winix app does, so a change on the 
 <details>
 <summary><b>I keep getting logged out, or purifiers stop responding</b></summary>
 
-This is usually the one-session limit. Use a [separate Winix account](#getting-started).
+This is usually the one-session limit. Use a [separate Winix account](#getting-started). If you already do, open the plugin's settings and select **Reauthenticate with Winix**.
 
 </details>
 
@@ -64,6 +64,13 @@ This is usually the one-session limit. Use a [separate Winix account](#getting-s
 <summary><b>A purifier shows No Response</b></summary>
 
 Winix reports it isn't connected, usually because it's unplugged or off Wi-Fi. Check it in the Winix app.
+
+</details>
+
+<details>
+<summary><b>The log says a purifier is not answering live update requests</b></summary>
+
+If the Winix app can still reach that purifier, turn off **Live Updates** in the plugin's settings and [open an issue](https://github.com/regaw-leinad/homebridge-winix-purifiers/issues) with your model.
 
 </details>
 

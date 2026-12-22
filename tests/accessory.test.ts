@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { WinixPurifierAccessory } from '../src/accessory';
+import { COMMAND_RETRY_DELAY_MS as RETRY_DELAY_MS } from '../src/device';
 import { axios, FakeWinix, hap, setupAccessory } from './harness';
 
 const SPEED_BY_AIRFLOW: Record<string, number> = { '06': 1, '01': 25, '02': 50, '03': 75, '05': 100 };
@@ -173,7 +174,7 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     winix.failControl.A04 = 503;
 
     await s.hapWrite(s.speed, 75);
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(500 + RETRY_DELAY_MS);
 
     expect(speedLogs(s.logger.warn)).toHaveLength(1);
     s.expectHomeKitMatchesDevice();
