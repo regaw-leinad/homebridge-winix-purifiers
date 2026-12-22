@@ -5,12 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. Two things first:
+        Check [Troubleshooting](https://github.com/regaw-leinad/homebridge-winix-purifiers#troubleshooting) first.
 
-        - Check [Troubleshooting](https://github.com/regaw-leinad/homebridge-winix-purifiers#troubleshooting). Being logged out and "No Response" are covered there.
-        - Remove passwords, tokens, your email and device IDs from anything you paste.
-
-        Not sure where to find something below? See [Reporting a bug](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/reporting-a-bug.md).
+        Remove passwords, tokens, your email and device IDs from anything you paste. [Reporting a bug](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/reporting-a-bug.md) shows where to find everything below.
   - type: textarea
     id: what-happened
     attributes:
@@ -23,7 +20,6 @@ body:
     attributes:
       label: Plugin version
       description: Shown on the plugin's card in the Homebridge UI.
-      placeholder: 2.5.0
     validations:
       required: true
   - type: input
@@ -57,7 +53,7 @@ body:
     id: live-updates
     attributes:
       label: Live updates
-      description: The Live Updates setting in the plugin's settings. It is on unless you turned it off.
+      description: The Live Updates setting in the plugin's settings.
       options:
         - "On"
         - "Off"
@@ -79,7 +75,6 @@ body:
     attributes:
       label: Homebridge and Node.js versions
       description: Both are on the Homebridge UI's status page.
-      placeholder: Homebridge 2.0.0, Node.js 24.11.0
   - type: textarea
     id: config
     attributes:

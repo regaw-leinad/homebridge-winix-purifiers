@@ -16,7 +16,7 @@ Also useful: whether Live Updates is on, how Homebridge runs (Docker, Raspberry 
 
 ## Debug logs
 
-Debug logs show what Winix answered, which is usually what settles it. Turn on Homebridge's debug mode in the Homebridge UI's settings, restart, and make the problem happen again. Turn it off afterwards.
+Debug logs show what Winix answered. Turn on Homebridge's debug mode in the Homebridge UI's settings, restart, and make the problem happen again. Turn it off afterwards.
 
 ## Before you post
 
