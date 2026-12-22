@@ -20,8 +20,8 @@
         "default": false
       },
       "exposePlasmawave": {
-        "title": "Plasmawave Switch",
-        "description": "Expose the Plasmawave on/off switch",
+        "title": "PlasmaWave Switch",
+        "description": "Expose the PlasmaWave on/off switch",
         "type": "boolean",
         "default": false
       },
@@ -46,6 +46,18 @@
       "exposeChildLock": {
         "title": "Child Lock Switch",
         "description": "Expose the Child Lock on/off switch, on purifiers that support it",
+        "type": "boolean",
+        "default": false
+      },
+      "exposePollutionLamp": {
+        "title": "Pollution Lamp Switch",
+        "description": "Expose the air quality indicator light as a switch, on purifiers that support it",
+        "type": "boolean",
+        "default": false
+      },
+      "exposeUV": {
+        "title": "UV Switch",
+        "description": "Expose the UV on/off switch, on purifiers that support it",
         "type": "boolean",
         "default": false
       },
@@ -160,9 +172,9 @@
             },
             "namePlasmawaveSwitch": {
               "type": "string",
-              "title": "Plasmawave Switch Name",
-              "description": "The display name of the Plasmawave switch",
-              "placeholder": "Plasmawave",
+              "title": "PlasmaWave Switch Name",
+              "description": "The display name of the PlasmaWave switch",
+              "placeholder": "PlasmaWave",
               "required": false
             },
             "nameAutoSwitch": {
@@ -192,6 +204,20 @@
               "description": "The display name of the Child Lock switch",
               "placeholder": "Child Lock",
               "required": false
+            },
+            "namePollutionLamp": {
+              "type": "string",
+              "title": "Pollution Lamp Switch Name",
+              "description": "The display name of the Pollution Lamp switch",
+              "placeholder": "Pollution Lamp",
+              "required": false
+            },
+            "nameUV": {
+              "type": "string",
+              "title": "UV Switch Name",
+              "description": "The display name of the UV switch",
+              "placeholder": "UV",
+              "required": false
             }
           }
         }
@@ -214,6 +240,8 @@
         "exposeSleepSwitch",
         "exposeDisplayLight",
         "exposeChildLock",
+        "exposePollutionLamp",
+        "exposeUV",
         "filterReplacementIndicatorPercentage",
         "liveUpdates",
         "liveReportIntervalSeconds",

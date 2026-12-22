@@ -1,6 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { AirQuality } from 'winix-api';
-import { airQualityLevel, AirQualityLevel } from '../src/air-quality';
+import { airQualityLevel, AirQualityLevel, pm10Density } from '../src/air-quality';
+
+describe('pm10Density', () => {
+  it.each([
+    ['0', 0], ['7', 7], ['45', 45], ['250', 250],
+  ])('reads %s as a measurement', (raw, expected) => {
+    expect(pm10Density(raw)).toBe(expected);
+  });
+
+  it.each([
+    ['a level code', '01'], ['a level code', '03'], ['nothing', undefined], ['text', 'n/a'], ['an empty value', ''],
+  ])('is unknown for %s', (_, raw) => {
+    expect(pm10Density(raw)).toBeUndefined();
+  });
+});
 
 const FOUR_LEVELS = ['01', '02', '03', '04'];
 

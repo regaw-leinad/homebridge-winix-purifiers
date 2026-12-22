@@ -1,8 +1,9 @@
 import { CharacteristicValue, HAPStatus, PlatformAccessory, Service, WithUUID } from 'homebridge';
 import {
-  Airflow, Attribute, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError,
+  Airflow, Attribute, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, PollutionLamp, Power, RateLimitError,
+  UpstreamUnavailableError, UV,
 } from 'winix-api';
-import { airQualityLevel, AirQualityLevel } from './air-quality';
+import { airQualityLevel, AirQualityLevel, pm10Density } from './air-quality';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
 import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
@@ -36,6 +37,8 @@ export class WinixPurifierAccessory {
   private ambientLight?: Service;
   private displayLight?: Service;
   private childLock?: Service;
+  private pollutionLamp?: Service;
+  private uv?: Service;
   private autoSwitch?: Service;
   private sleepSwitch?: Service;
 
@@ -161,12 +164,16 @@ export class WinixPurifierAccessory {
           characteristics.get(service, this.Characteristic.PM2_5Density)
             .onGet(this.getPM25.bind(this));
         }
+        if (this.measuresPM10()) {
+          characteristics.get(service, this.Characteristic.PM10Density)
+            .onGet(this.getPM10.bind(this));
+        }
       },
     );
 
     this.plasmawave = this.syncService(
       !!config.exposePlasmawave && reports(Attribute.Plasmawave),
-      this.ServiceType.Switch, 'switch-plasmawave', override?.namePlasmawaveSwitch ?? 'Plasmawave',
+      this.ServiceType.Switch, 'switch-plasmawave', override?.namePlasmawaveSwitch ?? 'PlasmaWave',
       service => characteristics.get(service, this.Characteristic.On)
         .onGet(this.getPlasmawave.bind(this))
         .onSet(this.setPlasmawave.bind(this)),
@@ -199,6 +206,22 @@ export class WinixPurifierAccessory {
       service => characteristics.get(service, this.Characteristic.On)
         .onGet(this.getChildLock.bind(this))
         .onSet(this.setChildLock.bind(this)),
+    );
+
+    this.pollutionLamp = this.syncService(
+      !!config.exposePollutionLamp && this.device.has(Attribute.PollutionLamp),
+      this.ServiceType.Switch, 'switch-pollution-lamp', override?.namePollutionLamp ?? 'Pollution Lamp',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getPollutionLamp.bind(this))
+        .onSet(this.setPollutionLamp.bind(this)),
+    );
+
+    this.uv = this.syncService(
+      !!config.exposeUV && this.device.has(Attribute.UV),
+      this.ServiceType.Switch, 'switch-uv', override?.nameUV ?? 'UV',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getUV.bind(this))
+        .onSet(this.setUV.bind(this)),
     );
 
     this.autoSwitch = this.syncService(
@@ -353,6 +376,49 @@ export class WinixPurifierAccessory {
   getPM25(): CharacteristicValue {
     this.ensureReachable();
     return this.device.getState().pm25 ?? 0;
+  }
+
+  getPM10(): CharacteristicValue {
+    this.ensureReachable();
+    return this.currentPM10() ?? 0;
+  }
+
+  private currentPM10(): number | undefined {
+    return pm10Density(this.device.getState().attributes[Attribute.PM10]);
+  }
+
+  // Before the purifier has answered, Winix's catalog says whether the model sends a measurement.
+  private measuresPM10(): boolean {
+    if (!this.device.has(Attribute.PM10)) {
+      return false;
+    }
+    const reported = this.device.getState().attributes[Attribute.PM10];
+    const sample = reported ?? this.platform.catalog.values(this.accessory.context.device.modelId, Attribute.PM10)?.[0];
+    return pm10Density(sample) !== undefined;
+  }
+
+  getPollutionLamp(): CharacteristicValue {
+    this.ensureReachable();
+    return this.device.getState().pollutionLamp === PollutionLamp.On;
+  }
+
+  async setPollutionLamp(state: CharacteristicValue): Promise<void> {
+    const pollutionLamp = state ? PollutionLamp.On : PollutionLamp.Off;
+    this.log.debug(`accessory:setPollutionLamp(${state})`, pollutionLamp);
+    await this.device.setPollutionLamp(pollutionLamp);
+    this.sendHomekitUpdate();
+  }
+
+  getUV(): CharacteristicValue {
+    this.ensureReachable();
+    return this.device.getState().uv === UV.On;
+  }
+
+  async setUV(state: CharacteristicValue): Promise<void> {
+    const uv = state ? UV.On : UV.Off;
+    this.log.debug(`accessory:setUV(${state})`, uv);
+    await this.device.setUV(uv);
+    this.sendHomekitUpdate();
   }
 
   getChildLock(): CharacteristicValue {
@@ -559,6 +625,18 @@ export class WinixPurifierAccessory {
       if (state.pm25 !== undefined) {
         this.airQuality.updateCharacteristic(this.Characteristic.PM2_5Density, state.pm25);
       }
+      const pm10 = this.currentPM10();
+      if (pm10 !== undefined) {
+        this.airQuality.updateCharacteristic(this.Characteristic.PM10Density, pm10);
+      }
+    }
+
+    if (this.pollutionLamp !== undefined) {
+      this.pollutionLamp.updateCharacteristic(this.Characteristic.On, state.pollutionLamp === PollutionLamp.On);
+    }
+
+    if (this.uv !== undefined) {
+      this.uv.updateCharacteristic(this.Characteristic.On, state.uv === UV.On);
     }
 
     if (this.displayLight !== undefined) {
