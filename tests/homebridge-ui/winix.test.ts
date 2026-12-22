@@ -82,6 +82,10 @@ describe('WinixService', () => {
       await expect(service.discoverDevices()).rejects.toThrow(UnauthenticatedError);
     });
 
+    it('should refuse debug info if not authenticated', async () => {
+      await expect(service.getDebugInfo()).rejects.toThrow(UnauthenticatedError);
+    });
+
     it('should rethrow any other error during device discovery', async () => {
       // Set authentication state to valid
       service['hasValidAuth'] = true;

@@ -1,6 +1,7 @@
 import { UnauthenticatedError, WinixHandler } from '../winix';
-import { WinixPluginAuth } from '../config';
-import { WinixDevice } from 'winix-api';
+import { WinixPlatformConfig, WinixPluginAuth } from '../config';
+import { WinixClient, WinixDevice } from 'winix-api';
+import { collectDebugInfo, DebugInfo } from './debug-info';
 import { encrypt } from '../encryption';
 
 export interface LoginRequest {
@@ -84,5 +85,18 @@ export class WinixService {
     });
 
     return { devices };
+  }
+  async getDebugInfo(config?: WinixPlatformConfig): Promise<DebugInfo> {
+    if (!this.hasValidAuth) {
+      throw new UnauthenticatedError();
+    }
+
+    const client = new WinixClient(this.winix.getIdentityId());
+
+    return await collectDebugInfo({
+      getDevices: () => this.winix.getDevices(),
+      getModelCatalog: () => this.winix.getModelCatalog(),
+      getStatus: deviceId => client.getRawAttributes(deviceId),
+    }, config);
   }
 }

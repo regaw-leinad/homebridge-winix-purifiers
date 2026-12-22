@@ -76,8 +76,8 @@ body:
       label: Homebridge and Node.js versions
       description: Both are on the Homebridge UI's status page.
   - type: textarea
-    id: config
+    id: debug-info
     attributes:
-      label: Plugin config
-      description: Only if it could matter. Leave out the `auth` block.
+      label: Debug info
+      description: In the plugin's settings, click "Debug info for a bug report", then Copy.
       render: json
