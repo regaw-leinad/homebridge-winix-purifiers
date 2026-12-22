@@ -22,7 +22,7 @@
 ## Getting started
 
 > [!IMPORTANT]
-> **Use a separate Winix account for Homebridge.** Winix allows one active session per account, so sharing one with the Winix app keeps logging you out. [Here's how to set one up.](https://github.com/regaw-leinad/homebridge-winix-purifiers/wiki/Alternate-Winix-Account:-Creating-and-Linking)
+> **Use a separate Winix account for Homebridge.** Winix allows one active session per account, so sharing one with the Winix app keeps logging you out. [Here's how to set one up.](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/separate-winix-account.md)
 
 1. In the Homebridge UI, open **Plugins**, search for **Winix Air Purifiers** and install it.
 2. Open the plugin's settings and sign in with your Winix account.
