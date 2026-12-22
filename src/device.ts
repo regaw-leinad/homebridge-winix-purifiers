@@ -1,4 +1,5 @@
 import { Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, Power, WinixClient } from 'winix-api';
+import { CommandHold } from './command-hold';
 import { DeviceLogger } from './logger';
 
 export interface DeviceState extends DeviceStatus {
@@ -11,6 +12,8 @@ export interface DeviceState extends DeviceStatus {
 }
 
 const COMMAND_DELAY_MS = 1500;
+// Shorter than the status sources' refresh delay, so the reading asked for after a command is never held back.
+const COMMAND_SETTLE_MS = 2500;
 
 export class Device {
 
@@ -18,6 +21,7 @@ export class Device {
   private hasReceivedData = false;
   private reachable = true;
   private readonly knownAttributes: Set<string>;
+  private readonly commands = new CommandHold<DeviceStatus>(COMMAND_SETTLE_MS);
 
   constructor(
     private readonly deviceId: string,
@@ -61,7 +65,7 @@ export class Device {
 
   apply(status: Partial<DeviceStatus>): void {
     const attributes = { ...this.state.attributes, ...status.attributes };
-    Object.assign(this.state, status, { attributes });
+    Object.assign(this.state, this.commands.accept(status), { attributes });
     Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
     this.hasReceivedData = true;
     this.reachable = true;
@@ -115,8 +119,7 @@ export class Device {
     }
 
     this.log.debug('device:setPower()', initialPower, value);
-    await this.client.setPower(this.deviceId, value);
-    this.state.power = value;
+    await this.command({ power: value }, () => this.client.setPower(this.deviceId, value));
 
     // Side effects observed from device testing
     if (value === Power.Off) {
@@ -137,8 +140,7 @@ export class Device {
     }
 
     this.log.debug('device:setMode(%s)', value);
-    await this.client.setMode(this.deviceId, value);
-    this.state.mode = value;
+    await this.command({ mode: value }, () => this.client.setMode(this.deviceId, value));
 
     // Side effects observed from device testing
     if (value === Mode.Auto) {
@@ -150,16 +152,17 @@ export class Device {
     this.log.debug('device:setAirflow(%s)', value);
     await this.ensureOn();
 
-    // Device auto-switches to manual when setting airflow, but we need
-    // a delay between mode change and airflow command or the airflow
-    // command gets dropped by the device
-    if (this.state.mode !== Mode.Manual) {
-      await this.setMode(Mode.Manual);
-      await new Promise(r => setTimeout(r, COMMAND_DELAY_MS));
-    }
+    await this.command({ airflow: value }, async () => {
+      // Device auto-switches to manual when setting airflow, but we need
+      // a delay between mode change and airflow command or the airflow
+      // command gets dropped by the device
+      if (this.state.mode !== Mode.Manual) {
+        await this.setMode(Mode.Manual);
+        await new Promise(r => setTimeout(r, COMMAND_DELAY_MS));
+      }
 
-    await this.client.setAirflow(this.deviceId, value);
-    this.state.airflow = value;
+      await this.client.setAirflow(this.deviceId, value);
+    });
 
     // Side effects observed from device testing
     if (value === Airflow.Sleep) {
@@ -170,23 +173,37 @@ export class Device {
   async setPlasmawave(value: Plasmawave): Promise<void> {
     this.log.debug('device:setPlasmawave()', value);
     await this.ensureOn();
-    await this.client.setPlasmawave(this.deviceId, value);
-    this.state.plasmawave = value;
+    await this.command({ plasmawave: value }, () => this.client.setPlasmawave(this.deviceId, value));
   }
 
   async setChildLock(value: ChildLock): Promise<void> {
     this.log.debug('device:setChildLock()', value);
-    await this.client.setChildLock(this.deviceId, value);
-    this.state.childLock = value;
+    await this.command({ childLock: value }, () => this.client.setChildLock(this.deviceId, value));
   }
 
   async setBrightness(value: Brightness): Promise<void> {
     this.log.debug('device:setBrightness()', value);
-    await this.client.setBrightness(this.deviceId, value);
-    this.state.brightness = value;
+    await this.command({ brightness: value }, () => this.client.setBrightness(this.deviceId, value));
   }
 
   // Private methods
+
+  private async command(expected: Partial<DeviceStatus>, send: () => Promise<unknown>): Promise<void> {
+    const previous = this.getState();
+    const held = this.commands.begin(expected);
+    Object.assign(this.state, expected);
+
+    try {
+      await send();
+    } catch (e) {
+      if (held.cancel()) {
+        Object.keys(expected).forEach(key => Object.assign(this.state, { [key]: previous[key as keyof DeviceState] }));
+      }
+      throw e;
+    }
+
+    held.settle();
+  }
 
   private async ensureOn(): Promise<boolean> {
     if (this.state.power === Power.On) {
