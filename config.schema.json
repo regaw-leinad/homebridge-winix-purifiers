@@ -58,9 +58,23 @@
         "maximum": 100,
         "required": true
       },
+      "liveUpdates": {
+        "title": "Live Updates",
+        "description": "Receive changes from Winix as they happen, the way the Winix app does. Falls back to polling whenever the live connection is not working",
+        "type": "boolean",
+        "default": true
+      },
+      "liveReportIntervalSeconds": {
+        "title": "Live Report Interval (seconds)",
+        "description": "With Live Updates on, how often to ask each purifier for a full report. Changes to power, mode, speed and air quality level arrive on their own. This keeps slow readings such as ambient light current. Minimum 60",
+        "type": "integer",
+        "default": 300,
+        "minimum": 60,
+        "required": true
+      },
       "pollIntervalSeconds": {
         "title": "Poll Interval (seconds)",
-        "description": "How often to poll the Winix API for device state updates. Winix rate limits each device, so the minimum is 90",
+        "description": "How often to poll the Winix API for device state updates when Live Updates is off or not working. Winix rate limits each device, so the minimum is 90",
         "type": "integer",
         "default": 90,
         "minimum": 90,
@@ -201,6 +215,8 @@
         "exposeDisplayLight",
         "exposeChildLock",
         "filterReplacementIndicatorPercentage",
+        "liveUpdates",
+        "liveReportIntervalSeconds",
         "pollIntervalSeconds",
         "deviceRefreshIntervalMinutes"
       ]

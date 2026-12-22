@@ -104,6 +104,13 @@ describe('Device', () => {
       expect(device.getPower()).toBe(Power.On);
       expect(device.getFilterHours()).toBe(1234);
     });
+
+    it('should merge the raw attributes of a partial status into the ones it has', () => {
+      device.apply(mockStatus);
+      device.apply({ ambientLight: 20, attributes: { S14: '20' } });
+
+      expect(device.getState().attributes).toEqual({ ...mockStatus.attributes, S14: '20' });
+    });
   });
 
   describe('reachability', () => {
@@ -247,6 +254,62 @@ describe('Device', () => {
     it('should call API and update state', async () => {
       await device.setPlasmawave(Plasmawave.Off);
       expect(client.setPlasmawave).toHaveBeenCalledWith(DEVICE_ID, Plasmawave.Off);
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+    });
+  });
+
+  describe('reports that arrive around a command', () => {
+    beforeEach(() => {
+      device.apply(mockStatus);
+    });
+
+    it('should keep the commanded speed when the switch to manual reports the old one', async () => {
+      const setting = device.setAirflow(Airflow.Turbo);
+      await vi.advanceTimersByTimeAsync(0);
+
+      device.apply({ mode: Mode.Manual, airflow: Airflow.Low });
+      expect(device.getMode()).toBe(Mode.Manual);
+      expect(device.getAirflow()).toBe(Airflow.Turbo);
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await setting;
+      expect(device.getAirflow()).toBe(Airflow.Turbo);
+    });
+
+    it('should ignore a report of the previous value right after a command', async () => {
+      await device.setPlasmawave(Plasmawave.Off);
+
+      device.apply({ plasmawave: Plasmawave.On, ambientLight: 7 });
+
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      expect(device.getAmbientLight()).toBe(7);
+    });
+
+    it('should believe the purifier again once the command has had time to settle', async () => {
+      await device.setPlasmawave(Plasmawave.Off);
+      await vi.advanceTimersByTimeAsync(2500);
+
+      device.apply({ plasmawave: Plasmawave.On });
+
+      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+    });
+
+    it('should believe the purifier straight away after it confirms the command', async () => {
+      await device.setPlasmawave(Plasmawave.Off);
+
+      device.apply({ plasmawave: Plasmawave.Off });
+      device.apply({ plasmawave: Plasmawave.On });
+
+      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+    });
+
+    it('should believe the purifier straight away when the command fails', async () => {
+      vi.mocked(client.setPlasmawave).mockRejectedValue(new RateLimitError());
+      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+
+      device.apply({ plasmawave: Plasmawave.Off });
+
       expect(device.getPlasmawave()).toBe(Plasmawave.Off);
     });
   });
