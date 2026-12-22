@@ -76,6 +76,10 @@ Add this to the `platforms` section:
 | `deviceOverrides[].nameDisplayLight` | `"Display Light"` | Name of the display light. |
 | `deviceOverrides[].nameChildLock` | `"Child Lock"` | Name of the Child Lock switch. |
 
+## Encryption key
+
+Your Winix password and login token are stored encrypted. Set the `WINIX_ENCRYPTION_KEY` environment variable for Homebridge to your own secret, or they are encrypted with a default key that is the same for everyone. The [Homebridge wiki](https://github.com/homebridge/homebridge/wiki) covers setting environment variables.
+
 ## Encrypting your password
 
 The password in `config.json` is stored encrypted. The settings screen does this for you. By hand, use the script in this repository. You need Node.js 22 or newer.
