@@ -1,0 +1,88 @@
+name: Bug report
+description: Something isn't working the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Two things first:
+
+        - Check [Troubleshooting](https://github.com/regaw-leinad/homebridge-winix-purifiers#troubleshooting). Being logged out and "No Response" are covered there.
+        - Remove passwords, tokens, your email and device IDs from anything you paste.
+
+        Not sure where to find something below? See [Reporting a bug](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/reporting-a-bug.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Say when it started if you know, such as after an update.
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Shown on the plugin's card in the Homebridge UI.
+      placeholder: 2.5.0
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Purifier model
+      description: Every model affected, as shown in the Winix app or on the purifier.
+      placeholder: C545, Tower XQ
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Homebridge log lines from around the problem, with debug mode on if you can. Paste them as text, not a screenshot.
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: separate-account
+    attributes:
+      label: Does Homebridge use its own Winix account?
+      description: One that is not signed in to the Winix app on any phone.
+      options:
+        - "Yes"
+        - "No"
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: live-updates
+    attributes:
+      label: Live updates
+      description: The Live Updates setting in the plugin's settings. It is on unless you turned it off.
+      options:
+        - "On"
+        - "Off"
+        - Not sure
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Homebridge runs
+      options:
+        - Homebridge Raspberry Pi image
+        - Docker
+        - Linux
+        - macOS
+        - Windows
+        - HOOBS
+        - Other
+  - type: input
+    id: versions
+    attributes:
+      label: Homebridge and Node.js versions
+      description: Both are on the Homebridge UI's status page.
+      placeholder: Homebridge 2.0.0, Node.js 24.11.0
+  - type: textarea
+    id: config
+    attributes:
+      label: Plugin config
+      description: Only if it could matter. Leave out the `auth` block.
+      render: json
