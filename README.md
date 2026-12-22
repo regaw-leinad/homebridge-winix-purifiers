@@ -17,7 +17,7 @@
 - **Live device updates.** Change something on the purifier or in the Winix app and the Home app follows, with no waiting on a poll.
 - **Works with any Wi-Fi Winix purifier.** Each one gets the tiles it supports, so there is no model list to wait on.
 - **Set up in a minute.** Sign in once and every purifier on your account is added.
-- **Looks after itself.** It stays signed in, and falls back to polling if the live connection drops.
+- **Looks after itself.** It stays signed in, falls back to polling if the live connection drops, and shows an unplugged purifier as No Response instead of its last state.
 
 ## Getting started
 
@@ -47,7 +47,7 @@ The rest are optional and turned on in the plugin's settings. A tile is skipped 
 
 ## Live device updates
 
-The plugin listens to Winix the same way the Winix app does, so a change on the purifier shows in the Home app right away. If that connection drops, the plugin checks each purifier every 90 seconds instead and switches back on its own.
+The plugin listens to Winix the same way the Winix app does, so a change on the purifier shows in the Home app right away. If that connection drops, the plugin checks each purifier every 90 seconds instead and switches back on its own. Both can be changed in the plugin's settings.
 
 ## Troubleshooting
 
@@ -88,6 +88,7 @@ Move it to a room with a different name first, then to the one you want.
 
 ## More
 
+- [Using a separate Winix account](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/separate-winix-account.md): the step-by-step.
 - [Manual configuration](https://github.com/regaw-leinad/homebridge-winix-purifiers/blob/main/docs/manual-configuration.md): every option, `config.json`, password encryption and HOOBS.
 - [Winix Air Purifiers for Home Assistant](https://github.com/regaw-leinad/homeassistant-winix-purifiers): the same purifiers in Home Assistant.
 - [winix-api](https://github.com/regaw-leinad/winix-api): the TypeScript library this plugin is built on.
