@@ -212,8 +212,72 @@ describe('Device', () => {
       await device.setMode(Mode.Manual);
       vi.clearAllMocks();
 
-      await device.setMode(Mode.Auto);
+      const switching = device.setMode(Mode.Auto);
+      await vi.advanceTimersByTimeAsync(1500);
+      await switching;
       expect(device.getAirflow()).toBe(Airflow.Low);
+    });
+  });
+
+  describe('commands sent close together', () => {
+    beforeEach(() => {
+      device.apply({ ...mockStatus, mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off });
+    });
+
+    it('should send them one at a time, in order, with a gap between', async () => {
+      const sent: string[] = [];
+      vi.mocked(client.setPlasmawave).mockImplementation(async () => {
+        sent.push('plasmawave');
+        return {} as never;
+      });
+      vi.mocked(client.setMode).mockImplementation(async () => {
+        sent.push('mode');
+        return {} as never;
+      });
+
+      const plasmawave = device.setPlasmawave(Plasmawave.On);
+      const auto = device.setMode(Mode.Auto);
+
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(sent).toEqual(['plasmawave']);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all([plasmawave, auto]);
+      expect(sent).toEqual(['plasmawave', 'mode']);
+      expect(device.getMode()).toBe(Mode.Auto);
+      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+    });
+
+    it('should not wait when the last command was long enough ago', async () => {
+      await device.setPlasmawave(Plasmawave.On);
+      await vi.advanceTimersByTimeAsync(1500);
+
+      await device.setMode(Mode.Auto);
+
+      expect(client.setMode).toHaveBeenCalledWith(DEVICE_ID, Mode.Auto);
+    });
+
+    it('should keep going after a command fails', async () => {
+      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new Error('boom'));
+
+      const plasmawave = device.setPlasmawave(Plasmawave.On);
+      const auto = device.setMode(Mode.Auto);
+      const outcome = plasmawave.catch((e: Error) => e.message);
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(await outcome).toBe('boom');
+      await auto;
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      expect(device.getMode()).toBe(Mode.Auto);
+    });
+
+    it('should decide whether a command is needed when its turn comes', async () => {
+      const toAuto = device.setMode(Mode.Auto);
+      const toAutoAgain = device.setMode(Mode.Auto);
+      await vi.advanceTimersByTimeAsync(1500);
+      await Promise.all([toAuto, toAutoAgain]);
+
+      expect(client.setMode).toHaveBeenCalledTimes(1);
     });
   });
 

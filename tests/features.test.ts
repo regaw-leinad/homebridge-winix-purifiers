@@ -282,6 +282,7 @@ describe('features from what the purifier reports', () => {
 
         expect(await hapWrite(lock, true)).toBe(0);
         expect(lock.value).toBe(true);
+        await vi.advanceTimersByTimeAsync(1_500);
         expect(await hapWrite(lock, false)).toBe(0);
         await vi.advanceTimersByTimeAsync(10_000);
 
@@ -343,7 +344,7 @@ describe('features from what the purifier reports', () => {
         expect(brightness.value).toBe(30);
 
         await hapWrite(on, true);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(2_000);
         expect(winix.controlRequests()).toEqual(['A16:0', 'A16:30']);
         expect(on.value).toBe(true);
       });
