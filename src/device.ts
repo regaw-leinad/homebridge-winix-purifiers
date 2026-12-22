@@ -3,6 +3,7 @@ import {
 } from 'winix-api';
 import { CommandHold } from './command-hold';
 import { DeviceLogger } from './logger';
+import { retryAfterBlip } from './retry';
 
 export interface DeviceState extends DeviceStatus {
   // These fields are optional in DeviceStatus (model-dependent), but the plugin
@@ -14,6 +15,7 @@ export interface DeviceState extends DeviceStatus {
 }
 
 const COMMAND_DELAY_MS = 1500;
+export const COMMAND_RETRY_DELAY_MS = 1000;
 // Shorter than the status sources' refresh delay, so the reading asked for after a command is never held back.
 const COMMAND_SETTLE_MS = 2500;
 
@@ -206,7 +208,7 @@ export class Device {
     Object.assign(this.state, expected);
 
     try {
-      await send();
+      await retryAfterBlip(send, COMMAND_RETRY_DELAY_MS);
     } catch (e) {
       if (held.cancel()) {
         Object.keys(expected).forEach(key => Object.assign(this.state, { [key]: previous[key as keyof DeviceState] }));

@@ -7,6 +7,7 @@ import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
 import { WinixModelGroup } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
 import { ModelCatalog } from '../src/catalog';
+import { COMMAND_RETRY_DELAY_MS as RETRY_DELAY_MS } from '../src/device';
 import { axios, FakeWinix, hap, newAccessory, setupAccessory, SetupOptions } from './harness';
 import catalogFixture from './fixtures/winix-catalog.json';
 import configSchema from '../config.schema.json';
@@ -307,7 +308,10 @@ describe('features from what the purifier reports', () => {
       const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
       winix.failControl[attribute] = 503;
 
-      expect(await hapWrite(tile(accessory, name)!.getCharacteristic(On), true)).not.toBe(0);
+      const write = hapWrite(tile(accessory, name)!.getCharacteristic(On), true);
+      await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+
+      expect(await write).not.toBe(0);
     });
 
     it('is left off unless switched on in the config', async () => {
@@ -406,7 +410,10 @@ describe('features from what the purifier reports', () => {
         winix.failControl.A08 = 503;
         const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
 
-        expect(await hapWrite(lock, true)).not.toBe(0);
+        const write = hapWrite(lock, true);
+        await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+
+        expect(await write).not.toBe(0);
       });
     });
 
@@ -494,7 +501,7 @@ describe('features from what the purifier reports', () => {
         winix.failControl.A16 = 503;
 
         await hapWrite(brightness, 100);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(250 + RETRY_DELAY_MS);
 
         expect(brightness.value).toBe(70);
         expect(logger.warn.mock.calls.filter(c => String(c[0]).includes('display light'))).toHaveLength(1);

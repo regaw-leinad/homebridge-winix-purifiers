@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, WinixClient } from 'winix-api';
+import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError, WinixClient } from 'winix-api';
 import { Device } from '../src/device';
 
 vi.mock('winix-api', async () => {
@@ -18,6 +18,13 @@ vi.mock('winix-api', async () => {
     }
   }
 
+  class UpstreamUnavailableError extends Error {
+    constructor(public readonly cause: string) {
+      super(`Winix backend unavailable: ${cause}`);
+      this.name = 'UpstreamUnavailableError';
+    }
+  }
+
   const WinixClient = vi.fn().mockImplementation(() => ({
     getDeviceStatus: vi.fn(),
     setPower: vi.fn(),
@@ -26,7 +33,7 @@ vi.mock('winix-api', async () => {
     setPlasmawave: vi.fn(),
   }));
 
-  return { ...enums, WinixClient, RateLimitError };
+  return { ...enums, WinixClient, RateLimitError, UpstreamUnavailableError };
 });
 
 const mockLog = {
@@ -255,6 +262,42 @@ describe('Device', () => {
       await device.setPlasmawave(Plasmawave.Off);
       expect(client.setPlasmawave).toHaveBeenCalledWith(DEVICE_ID, Plasmawave.Off);
       expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+    });
+  });
+
+  describe('a command that hits a Winix outage', () => {
+    beforeEach(() => {
+      device.apply(mockStatus);
+    });
+
+    it('should be sent once more after a short wait', async () => {
+      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new UpstreamUnavailableError('HTTP 503'));
+
+      const command = device.setPlasmawave(Plasmawave.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+      await command;
+
+      expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+    });
+
+    it('should fail and leave state unchanged when the second try fails too', async () => {
+      vi.mocked(client.setPlasmawave).mockRejectedValue(new UpstreamUnavailableError('HTTP 503'));
+
+      const command = expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(UpstreamUnavailableError);
+      await vi.advanceTimersByTimeAsync(1000);
+      await command;
+
+      expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
+      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+    });
+
+    it('should not be sent again when Winix is rate limiting', async () => {
+      vi.mocked(client.setPlasmawave).mockRejectedValue(new RateLimitError());
+
+      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+
+      expect(client.setPlasmawave).toHaveBeenCalledTimes(1);
     });
   });
 
