@@ -229,6 +229,29 @@ describe('WinixHandler', () => {
     });
   });
 
+  describe('getModelCatalog', () => {
+    it('should throw UnauthenticatedError if not logged in', async () => {
+      await expect(handler.getModelCatalog()).rejects.toThrow(UnauthenticatedError);
+    });
+
+    it('should return the catalog from the account', async () => {
+      const groups = [{ modelId: 'C710_US', modelInfoList: [] }];
+      handler['winix'] = { getModelCatalog: vi.fn().mockResolvedValue(groups) } as unknown as WinixAccount;
+
+      expect(await handler.getModelCatalog()).toEqual(groups);
+    });
+
+    it('should not re-login when the session is invalid', async () => {
+      handler['auth'] = mockAuth;
+      const sessionErr = new MobileSessionInvalidError('400', 'The user is not valid.', 400, 'https://example');
+      handler['winix'] = { getModelCatalog: vi.fn().mockRejectedValue(sessionErr) } as unknown as WinixAccount;
+      vi.spyOn(handler, 'login').mockResolvedValue(mockAuth);
+
+      await expect(handler.getModelCatalog()).rejects.toBeInstanceOf(MobileSessionInvalidError);
+      expect(handler.login).not.toHaveBeenCalled();
+    });
+  });
+
   describe('setRefreshToken', () => {
     it('should write the refresh token to file', async () => {
       vi.spyOn(handler as never, 'ensureDirectoryExists').mockResolvedValue(undefined);

@@ -1,113 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createRequire } from 'module';
-import type { AxiosResponse, AxiosStatic, InternalAxiosRequestConfig } from 'axios';
-import { HomebridgeAPI } from 'homebridge/lib/api';
-import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
-import { IdentifierCache } from 'hap-nodejs/dist/lib/model/IdentifierCache';
-import { Characteristic } from 'homebridge';
-import { WinixClient } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
-import { DeviceLogger } from '../src/logger';
-import { WinixPurifierPlatform } from '../src/platform';
+import { axios, FakeWinix, hap, setupAccessory } from './harness';
 
-const hap = new HomebridgeAPI().hap;
-// The CommonJS axios instance winix-api actually uses; an ESM import would be a separate copy.
-const axios: AxiosStatic = createRequire(require.resolve('winix-api'))('axios');
-const { AxiosError } = axios;
-const SUCCESS = { resultCode: 'S', resultMessage: 'success' };
 const SPEED_BY_AIRFLOW: Record<string, number> = { '06': 1, '01': 25, '02': 50, '03': 75, '05': 100 };
 
-/** Stands in for us.api.winix-iot.com behind the real WinixClient. */
-class FakeWinix {
-  attributes: Record<string, string> = { A02: '1', A03: '02', A04: '01', A07: '0', A21: '100', S07: '1', S14: '100' };
-  latencyMs = 0;
-  failControl: Record<string, number> = {};
-  requests: string[] = [];
-
-  handle = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
-    const url = config.url!;
-    this.requests.push(url);
-    if (this.latencyMs) {
-      await new Promise(r => setTimeout(r, this.latencyMs));
-    }
-
-    if (/\/common\/event\/sttus\/devices\/[^/]+$/.test(url)) {
-      return this.ok(config, { headers: SUCCESS, body: { data: [{ attributes: { ...this.attributes } }] } });
-    }
-
-    const control = url.match(/\/common\/control\/devices\/[^/]+\/[^/]+\/(\w+):(\w+)$/);
-    if (!control) {
-      throw new Error(`unexpected request ${url}`);
-    }
-    const [, attribute, value] = control;
-    const status = this.failControl[attribute];
-    if (status) {
-      const response = { status, statusText: '', headers: {}, config, data: {} } as AxiosResponse;
-      throw new AxiosError(`HTTP ${status}`, 'ERR_BAD_RESPONSE', config, null, response);
-    }
-    this.attributes[attribute] = value;
-    return this.ok(config, { headers: SUCCESS, body: {} });
-  };
-
-  controlRequests(): string[] {
-    return this.requests.filter(u => u.includes('/control/')).map(u => u.split('/').pop()!);
-  }
-
-  statusRequests(): number {
-    return this.requests.filter(u => u.includes('/sttus/')).length;
-  }
-
-  private ok(config: InternalAxiosRequestConfig, data: unknown): AxiosResponse {
-    return { status: 200, statusText: 'OK', headers: {}, config, data };
-  }
-}
-
-type HapAccessory = {
-  aid: number;
-  _assignIDs(cache: IdentifierCache): void;
-  on(event: string, listener: (w: { type: string }) => void): void;
-  handleSetCharacteristics(connection: unknown, request: unknown, callback: (...args: never[]) => void): void;
-};
-
-const connection = { username: 'AA:BB:CC:DD:EE:FF', remoteAddress: 'test' };
-
 async function setup(winix: FakeWinix) {
-  const platform = {
-    Service: hap.Service,
-    Characteristic: hap.Characteristic,
-    HapStatusError: hap.HapStatusError,
-    client: new WinixClient('identity-1'),
-  } as unknown as WinixPurifierPlatform;
+  const s = await setupAccessory();
 
-  const winixDevice = { deviceId: 'dev-1', deviceAlias: 'Bedroom', modelName: 'C545', mcuVer: '1', wifiVer: '1' };
-  const accessory = new PlatformAccessory('Bedroom', hap.uuid.generate('dev-1'));
-  accessory.context = { device: winixDevice } as never;
-
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), success: vi.fn(), log: vi.fn() };
-  const log = new DeviceLogger(logger as never, winixDevice as never);
-
-  // Hour-long interval keeps scheduled polls out of the way; the plugin's own resync polls still run.
-  const handler = new WinixPurifierAccessory(platform, { pollIntervalSeconds: 3600 }, accessory as never, undefined, log, 1);
-  await handler.initialize();
-
-  const hapAccessory = (accessory as unknown as { _associatedHAPAccessory: HapAccessory })._associatedHAPAccessory;
-  hapAccessory._assignIDs(new IdentifierCache('AA:BB:CC:DD:EE:FF'));
-  const warnings: string[] = [];
-  hapAccessory.on('characteristic-warning', w => warnings.push(w.type));
-
-  const purifier = accessory.getService(hap.Service.AirPurifier)!;
+  const purifier = s.accessory.getService(hap.Service.AirPurifier)!;
   const speed = purifier.getCharacteristic(hap.Characteristic.RotationSpeed);
   const active = purifier.getCharacteristic(hap.Characteristic.Active);
   const targetState = purifier.getCharacteristic(hap.Characteristic.TargetAirPurifierState);
-
-  // The entry point HAP's server uses for a characteristic write from iOS.
-  const hapWrite = (c: Characteristic, value: number) => new Promise<number>(resolve => {
-    hapAccessory.handleSetCharacteristics(
-      connection,
-      { characteristics: [{ aid: hapAccessory.aid, iid: c.iid, value }] },
-      ((_: unknown, res: { characteristics: { status: number }[] }) => resolve(res.characteristics[0].status)) as never,
-    );
-  });
 
   const expectHomeKitMatchesDevice = () => {
     expect(speed.value).toBe(SPEED_BY_AIRFLOW[winix.attributes.A04]);
@@ -116,7 +19,7 @@ async function setup(winix: FakeWinix) {
       : hap.Characteristic.TargetAirPurifierState.MANUAL);
   };
 
-  return { handler, logger, speed, active, hapWrite, warnings, expectHomeKitMatchesDevice };
+  return { ...s, speed, active, expectHomeKitMatchesDevice };
 }
 
 const speedLogs = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.filter(c => String(c[0]).includes('rotation speed'));

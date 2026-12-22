@@ -1,0 +1,879 @@
+{
+ "5510_US": {
+  "modelName": "5510",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": "",
+   "S15": ""
+  }
+ },
+ "5520_AU": {
+  "modelName": "5520",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": "",
+   "S15": ""
+  }
+ },
+ "5520_IN": {
+  "modelName": "5520 (IN)",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S03": "01:Good/02:Average/03:Fair/04:Poor",
+   "S04": "35:Good/55:Fair/150:Poor/999:Very Poor",
+   "S14": "",
+   "S15": ""
+  }
+ },
+ "5520_US": {
+  "modelName": "5520",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": "",
+   "S15": ""
+  }
+ },
+ "5530_US": {
+  "modelName": "5530",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": "",
+   "S15": ""
+  }
+ },
+ "9800": {
+  "modelName": "9800",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "A400_US": {
+  "modelName": "AT40",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "AT41_US": {
+  "modelName": "AT41",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "AZPUEU": {
+  "modelName": "ZERO+",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/4:4hr/8:8hr",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S06": "45:Good/68:Fair/119:Poor/200:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "AZSUUS": {
+  "modelName": "AM90",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C5": {
+  "modelName": "C5",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C545": {
+  "modelName": "C545",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C545_TH": {
+  "modelName": "C545",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C5_AU": {
+  "modelName": "C545",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C5_ID": {
+  "modelName": "AC5U360-NWN",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C610_AU": {
+  "modelName": "C610/WXAP600",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C610_US": {
+  "modelName": "C610",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "C710_US": {
+  "modelName": "C710",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S14": "",
+   "S18": ""
+  }
+ },
+ "C909": {
+  "modelName": "C909",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "HERA": {
+  "modelName": "HR1000",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/4:4hr/8:8hr",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "45:Good/119:Fair/250:Poor",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "MASTERKOR": {
+  "modelName": "MASTER(S)",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep/08:Super",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S01": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S02": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S06": "30:Good/80:Fair/150:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "NK105": {
+  "modelName": "NK105",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "PRIMEKOR": {
+  "modelName": "TOWER PRIME",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep/08:Super",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A21": "",
+   "S01": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S02": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S06": "30:Good/80:Fair/150:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T1": {
+  "modelName": "T1",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/3:3hr/4:4hr/5:5hr/6:6hr/7:7hr/8:8hr/9:9hr/10:10hr/11:11hr/12:12hr",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "45:Good/119:Fair/250:Poor",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T1000_AU": {
+  "modelName": "T1000",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep/08:Super",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T1000_KR": {
+  "modelName": "TOWER PRIME+",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep/08:Super",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T1000_PPS": {
+  "modelName": "TOWER PRIME+ CAS(B)",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Average/75:Bad/200:Very Bad",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": "",
+   "S17": ""
+  }
+ },
+ "T500_AU": {
+  "modelName": "T500/WXAP500",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "T500_EU": {
+  "modelName": "AT5U207-NWE",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "T500_GB": {
+  "modelName": "AT5U207-NWB",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "T500_ID": {
+  "modelName": "AT5U207-NWI",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:AUTO/02:MANUAL",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "T500_JP": {
+  "modelName": "AT5U207-NWJ",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T500_TH": {
+  "modelName": "T500",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T500_TW": {
+  "modelName": "威小淨",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "T500_US": {
+  "modelName": "T500",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T800_AU": {
+  "modelName": "WXAP800",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T800_EU": {
+  "modelName": "AT8U457-NWE",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S14": ""
+  }
+ },
+ "T800_GB": {
+  "modelName": "AT8U457-NWB",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S14": ""
+  }
+ },
+ "T800_ID": {
+  "modelName": "ZERO 360",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T800_IN": {
+  "modelName": "T800 (IN)",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Average/03:Fair/04:Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "0:OFF/30:30%/70:70%/100:100%",
+   "A21": "",
+   "S03": "01:Good/02:Average/03:Fair/04:Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S14": ""
+  }
+ },
+ "T800_JP": {
+  "modelName": "T800_JP",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S14": ""
+  }
+ },
+ "T800_TH": {
+  "modelName": "T800",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S14": ""
+  }
+ },
+ "T800_TW": {
+  "modelName": "T800",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "T800_US": {
+  "modelName": "T810/T830",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A16": "100:100%/70:70%/30:30%/0:OFF",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Average/150:Bad/200:Very Bad",
+   "S14": ""
+  }
+ },
+ "TITAN": {
+  "modelName": "TITAN",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/3:3hr/4:4hr/5:5hr/6:6hr/7:7hr/8:8hr/9:9hr/10:10hr/11:11hr/12:12hr",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "45:Good/119:Fair/250:Poor",
+   "S07": "01:Good/02:Fair/03:Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "TOWERXQ_WA": {
+  "modelName": "TOWER XQ",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "TOWER_Q": {
+  "modelName": "TOWER Q",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "40:Good/100:Fair/250:Poor",
+   "S14": ""
+  }
+ },
+ "XLC": {
+  "modelName": "XLC",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A11": "0:CLOSE/1:OPEN",
+   "A12": "0:EMPTY/1:DETECT",
+   "A21": "",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "XQ": {
+  "modelName": "ATX****-HWK/AGX***",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A10": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/50:Fair/100:Poor/200:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "XQ20": {
+  "modelName": "ATX****-JWK",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "XQLASER": {
+  "modelName": "ATX****-IWK",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A10": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "15:Good/35:Fair/75:Poor/500:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "XQPRO_WA": {
+  "modelName": "XQ PRO",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "A07": "0:OFF/1:ON",
+   "A08": "0:OFF/1:ON",
+   "A09": "0:OFF/1:ON",
+   "A15": "0:OFF/1:1hr/2:2hr/4:4hr/8:8hr/12:12hr",
+   "A21": "",
+   "S03": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S04": "35:Good/55:Fair/150:Poor/200:Very Poor",
+   "S07": "01:Good/02:Fair/03:Poor/04:Very Poor",
+   "S08": "",
+   "S14": ""
+  }
+ },
+ "ZEROS_EU": {
+  "modelName": "AZSU350-JWE",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "ZEROS_GB": {
+  "modelName": "AZSU350-JWB",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "ZEROS_ID": {
+  "modelName": "AZSU357-NWN",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ },
+ "ZEROS_TW": {
+  "modelName": "AZSU337-NWT",
+  "attributes": {
+   "A02": "0:OFF/1:ON",
+   "A03": "01:Auto/02:Manual",
+   "A04": "01:Low/02:Mid/03:High/05:Turbo/06:Sleep",
+   "A05": "01:Good/02:Fair/03:Poor",
+   "A07": "0:OFF/1:ON",
+   "A21": "",
+   "S05": "01:Good/02:Fair/03:Poor",
+   "S06": "01:Good/02:Fair/03:Poor",
+   "S14": ""
+  }
+ }
+}

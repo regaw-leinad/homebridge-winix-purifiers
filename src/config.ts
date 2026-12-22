@@ -8,10 +8,13 @@ export interface DeviceOverride {
   deviceId: string;
   serialNumber?: string;
   nameDevice?: string;
-  nameAirQuality?: string;
-  nameAmbientLight?: string;
-  namePlasmawave?: string;
+  nameAirQualitySensor?: string;
+  nameAmbientLightSensor?: string;
+  namePlasmawaveSwitch?: string;
   nameAutoSwitch?: string;
+  nameSleepSwitch?: string;
+  nameDisplayLight?: string;
+  nameChildLock?: string;
 }
 
 export interface WinixPlatformConfig {
@@ -21,6 +24,8 @@ export interface WinixPlatformConfig {
   exposePlasmawave?: boolean;
   exposeAutoSwitch?: boolean;
   exposeSleepSwitch?: boolean;
+  exposeDisplayLight?: boolean;
+  exposeChildLock?: boolean;
   filterReplacementIndicatorPercentage?: number;
   pollIntervalSeconds?: number;
   deviceRefreshIntervalMinutes?: number;

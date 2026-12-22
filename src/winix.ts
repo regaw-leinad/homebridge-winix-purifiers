@@ -5,13 +5,14 @@ import {
   WinixAuth,
   WinixAuthResponse,
   WinixDevice,
+  WinixModelGroup,
 } from 'winix-api';
 import { decrypt, DecryptionFailedError, encrypt } from './encryption';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { WinixPluginAuth } from './config';
 import path from 'node:path';
 
-const TOKEN_DIRECTORY_NAME = 'winix-purifiers';
+export const STORAGE_DIRECTORY_NAME = 'winix-purifiers';
 const TOKEN_FILE_NAME = 'token.json';
 const MIN_RELOGIN_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -34,7 +35,7 @@ export class WinixHandler {
   private lastReloginAt = 0;
 
   constructor(storagePath: string, private readonly encryptionKey: string) {
-    this.refreshTokenPath = path.join(storagePath, TOKEN_DIRECTORY_NAME, TOKEN_FILE_NAME);
+    this.refreshTokenPath = path.join(storagePath, STORAGE_DIRECTORY_NAME, TOKEN_FILE_NAME);
   }
 
   /**
@@ -155,6 +156,14 @@ export class WinixHandler {
     }
 
     return devices;
+  }
+
+  // No re-login on failure: the catalog is only labels, not worth competing with another session for.
+  async getModelCatalog(): Promise<WinixModelGroup[]> {
+    if (!this.winix) {
+      throw new UnauthenticatedError();
+    }
+    return await this.winix.getModelCatalog();
   }
 
   private ensureConfigured(auth: WinixPluginAuth): void {
