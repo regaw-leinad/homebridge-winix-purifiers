@@ -122,7 +122,6 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
       this.log.error('No Winix devices found. Please add devices to your Winix account.');
     }
 
-    const accessoriesToAdd: PlatformAccessory<DeviceContext>[] = [];
     const discoveredUUIDs = new Set<string>();
 
     for (const device of devices) {
@@ -146,14 +145,10 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
         const handler = await this.createNewAccessoryHandler(accessory);
         this.accessories.set(uuid, accessory);
         this.handlers.set(uuid, handler);
-        accessoriesToAdd.push(accessory);
+        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
 
       discoveredUUIDs.add(accessory.UUID);
-    }
-
-    if (accessoriesToAdd.length > 0) {
-      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToAdd);
     }
 
     this.removeOldDevices(discoveredUUIDs);
@@ -172,6 +167,11 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   }
 
   saveAccessory(accessory: PlatformAccessory<DeviceContext>): void {
+    // Homebridge warns about an update to an accessory it hasn't been given yet; registering saves it anyway.
+    if (!this.accessories.has(accessory.UUID)) {
+      return;
+    }
+
     this.api.updatePlatformAccessories([accessory]);
   }
 
