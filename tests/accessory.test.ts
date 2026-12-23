@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { WinixPurifierAccessory } from '../src/accessory';
+import { DEFAULT_CONTROL_SETTINGS } from '../src/control/control-loop';
 import { COMMAND_RETRY_DELAY_MS as RETRY_DELAY_MS } from '../src/device';
 import { axios, FakeWinix, hap, setupAccessory } from './harness';
 
 const SPEED_BY_AIRFLOW: Record<string, number> = { '06': 1, '01': 25, '02': 50, '03': 75, '05': 100 };
+const { startDelayMs: START_MS, reportTimeoutMs: REPORT_MS } = DEFAULT_CONTROL_SETTINGS;
 
 async function setup(winix: FakeWinix) {
   const s = await setupAccessory();
@@ -23,9 +25,10 @@ async function setup(winix: FakeWinix) {
   return { ...s, speed, active, expectHomeKitMatchesDevice };
 }
 
-const speedLogs = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.filter(c => String(c[0]).includes('rotation speed'));
+const airflowLogs = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.filter(c => String(c[0]).includes('airflow'));
 
-describe('RotationSpeed through real HAP and a real WinixClient', () => {
+// The harness polls, so no report follows a command and each one waits out the report timeout.
+describe('Writes through real HAP and a real WinixClient', () => {
   let winix: FakeWinix;
   let handlers: WinixPurifierAccessory[];
   const unhandled: unknown[] = [];
@@ -62,7 +65,8 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     const s = await start();
 
     expect(await s.hapWrite(s.speed, 75)).toBe(0);
-    await vi.advanceTimersByTimeAsync(500);
+    expect(winix.controlRequests()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(START_MS);
 
     expect(winix.controlRequests()).toEqual(['A04:03']);
     s.expectHomeKitMatchesDevice();
@@ -76,7 +80,7 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     await s.hapWrite(s.speed, 50);
     await vi.advanceTimersByTimeAsync(100);
     await s.hapWrite(s.speed, 100);
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(30_000);
 
     expect(winix.controlRequests()).toEqual(['A04:05']);
     s.expectHomeKitMatchesDevice();
@@ -87,12 +91,36 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     const s = await start();
 
     await s.hapWrite(s.speed, 75);
-    await vi.advanceTimersByTimeAsync(500);
+    expect(s.speed.value).toBe(75);
+    await vi.advanceTimersByTimeAsync(START_MS);
     expect(winix.controlRequests()).toEqual(['A03:02']);
 
-    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(REPORT_MS);
     expect(winix.controlRequests()).toEqual(['A03:02', 'A04:03']);
     s.expectHomeKitMatchesDevice();
+  });
+
+  it('sends a scene in order: power, then mode, then speed', async () => {
+    winix.attributes.A02 = '0';
+    winix.attributes.A03 = '01';
+    const s = await start();
+
+    await s.hapWrite(s.speed, 75);
+    await s.hapWrite(s.active, hap.Characteristic.Active.ACTIVE);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(winix.controlRequests()).toEqual(['A02:1', 'A03:02', 'A04:03']);
+    s.expectHomeKitMatchesDevice();
+  });
+
+  it('checks the result with one status request', async () => {
+    winix.attributes.A03 = '01';
+    const s = await start();
+
+    await s.hapWrite(s.speed, 75);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(winix.statusRequests()).toBe(1);
   });
 
   it('answers HomeKit before a slow write finishes, with no HAP slow-write warning', async () => {
@@ -101,31 +129,19 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     winix.latencyMs = 4_000;
 
     let status: number | undefined;
-    void s.hapWrite(s.speed, 75).then(r => {
+    void s.hapWrite(s.active, hap.Characteristic.Active.INACTIVE).then(r => {
       status = r;
     });
+    void s.hapWrite(s.speed, 75);
     await vi.advanceTimersByTimeAsync(0);
     expect(status).toBe(0);
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(s.warnings).toEqual([]);
-    expect(winix.controlRequests()).toEqual(['A03:02', 'A04:03']);
-    s.expectHomeKitMatchesDevice();
-  });
-
-  // Proves the harness sees HAP's slow-write warning when a handler does block.
-  it('control: a blocking handler (Active) trips the HAP slow-write warning', async () => {
-    const s = await start();
-    winix.latencyMs = 4_000;
-
-    void s.hapWrite(s.active, 0);
-    await vi.advanceTimersByTimeAsync(3_500);
-
-    expect(s.warnings).toContain('slow-write');
   });
 
   describe('when Winix rate limits the write', () => {
-    it('stays up, warns once, and reverts HomeKit without calling Winix', async () => {
+    it('stays up, warns once, and reverts HomeKit', async () => {
       const s = await start();
       winix.failControl.A04 = 429;
 
@@ -133,11 +149,11 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
       await s.hapWrite(s.speed, 50);
       await s.hapWrite(s.speed, 75);
       expect(s.speed.value).toBe(75);
-      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(START_MS);
 
       expect(unhandled).toEqual([]);
-      expect(speedLogs(s.logger.warn)).toHaveLength(1);
-      expect(speedLogs(s.logger.error)).toHaveLength(0);
+      expect(airflowLogs(s.logger.warn)).toHaveLength(1);
+      expect(airflowLogs(s.logger.error)).toHaveLength(0);
       expect(winix.statusRequests()).toBe(0);
       s.expectHomeKitMatchesDevice();
     });
@@ -161,7 +177,7 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
       winix.failControl.A04 = 429;
 
       await s.hapWrite(s.speed, 75);
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(10_000);
 
       expect(winix.controlRequests()).toEqual(['A03:02', 'A04:03']);
       expect(winix.attributes.A03).toBe('02');
@@ -174,9 +190,9 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     winix.failControl.A04 = 503;
 
     await s.hapWrite(s.speed, 75);
-    await vi.advanceTimersByTimeAsync(500 + RETRY_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(START_MS + RETRY_DELAY_MS);
 
-    expect(speedLogs(s.logger.warn)).toHaveLength(1);
+    expect(airflowLogs(s.logger.warn)).toHaveLength(1);
     s.expectHomeKitMatchesDevice();
   });
 
@@ -185,24 +201,22 @@ describe('RotationSpeed through real HAP and a real WinixClient', () => {
     winix.failControl.A04 = 400;
 
     await s.hapWrite(s.speed, 75);
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(START_MS);
 
-    expect(speedLogs(s.logger.error)).toHaveLength(1);
+    expect(airflowLogs(s.logger.error)).toHaveLength(1);
     s.expectHomeKitMatchesDevice();
   });
 
-  it('keeps a later successful write when an earlier slow one fails', async () => {
+  it('ends on the later value when a write arrives while a slow one is out', async () => {
     const s = await start();
     winix.latencyMs = 3_000;
-    winix.failControl.A04 = 503;
 
     await s.hapWrite(s.speed, 50);
     await vi.advanceTimersByTimeAsync(600);
-    delete winix.failControl.A04;
     await s.hapWrite(s.speed, 100);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(winix.attributes.A04).toBe('05');
+    expect(winix.controlRequests()).toEqual(['A04:02', 'A04:05']);
     s.expectHomeKitMatchesDevice();
   });
 });

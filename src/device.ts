@@ -1,7 +1,9 @@
 import {
   Airflow, AirQuality, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, PollutionLamp, Power, UV, WinixClient,
 } from 'winix-api';
-import { CommandHold } from './command-hold';
+import {
+  Control, ControlListener, ControlLoop, Controls, ControlSettings, DEFAULT_CONTROL_SETTINGS, Purifier,
+} from './control/control-loop';
 import { DeviceLogger } from './logger';
 import { retryAfterBlip } from './retry';
 
@@ -14,26 +16,26 @@ export interface DeviceState extends DeviceStatus {
   ambientLight: number;
 }
 
-const COMMAND_DELAY_MS = 1500;
 export const COMMAND_RETRY_DELAY_MS = 1000;
-// Shorter than the status sources' refresh delay, so the reading asked for after a command is never held back.
-const COMMAND_SETTLE_MS = 2500;
 
-export class Device {
+export class Device implements Purifier {
 
   private state: DeviceState;
   private hasReceivedData = false;
   private reachable = true;
   private readonly knownAttributes: Set<string>;
-  private readonly commands = new CommandHold<DeviceStatus>(COMMAND_SETTLE_MS);
+  private readonly controls: ControlLoop;
 
   constructor(
     private readonly deviceId: string,
     private readonly log: DeviceLogger,
     private readonly client: WinixClient,
+    listener: ControlListener,
     savedAttributes: string[] = [],
+    settings: ControlSettings = DEFAULT_CONTROL_SETTINGS,
   ) {
     this.knownAttributes = new Set(savedAttributes);
+    this.controls = new ControlLoop(this, listener, log, settings);
     this.state = {
       power: Power.Off,
       mode: Mode.Auto,
@@ -69,28 +71,33 @@ export class Device {
 
   apply(status: Partial<DeviceStatus>): void {
     const attributes = { ...this.state.attributes, ...status.attributes };
-    Object.assign(this.state, this.commands.accept(status), { attributes });
+    Object.assign(this.state, status, { attributes });
     Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
     this.hasReceivedData = true;
     this.reachable = true;
+    this.controls.reported(Object.keys(status));
   }
 
   setReachable(reachable: boolean): void {
     this.reachable = reachable;
   }
 
-  // Getters - all synchronous, return from in-memory state
+  stop(): void {
+    this.controls.stop();
+  }
+
+  // Getters return what was asked for until the purifier reports it or the ask is given up on.
 
   getPower(): Power {
-    return this.state.power;
+    return this.getState().power;
   }
 
   getMode(): Mode {
-    return this.state.mode;
+    return this.getState().mode;
   }
 
   getAirflow(): Airflow {
-    return this.state.airflow;
+    return this.getState().airflow;
   }
 
   getAirQuality(): AirQuality {
@@ -98,7 +105,7 @@ export class Device {
   }
 
   getPlasmawave(): Plasmawave {
-    return this.state.plasmawave;
+    return this.getState().plasmawave;
   }
 
   getAmbientLight(): number {
@@ -110,123 +117,97 @@ export class Device {
   }
 
   getState(): DeviceState {
-    return { ...this.state };
+    return { ...this.state, ...this.controls.wanted() };
   }
 
-  // Setters - async, send commands to Winix API and update state optimistically
+  // Setters return at once. The control loop sends the commands.
 
-  async setPower(value: Power): Promise<void> {
-    const initialPower = this.getPower();
-    if (initialPower === value) {
-      this.log.debug('device:setPower(%s)', value, '(no change)');
-      return;
-    }
-
-    this.log.debug('device:setPower()', initialPower, value);
-    await this.command({ power: value }, () => this.client.setPower(this.deviceId, value));
-
-    // Side effects observed from device testing
-    if (value === Power.Off) {
-      this.state.mode = Mode.Auto;
-      this.state.plasmawave = Plasmawave.Off;
-    }
-    if (value === Power.On) {
-      this.state.plasmawave = Plasmawave.On;
-    }
+  setPower(value: Power): void {
+    this.log.debug('device:setPower()', value);
+    this.controls.want({ power: value }, value === Power.Off ? ['mode', 'airflow', 'plasmawave'] : []);
   }
 
-  async setMode(value: Mode): Promise<void> {
-    const turnedOn = await this.ensureOn();
-
-    if (!turnedOn && value === this.getMode()) {
-      this.log.debug('device:setMode(%s)', value, '(no change)');
-      return;
-    }
-
-    this.log.debug('device:setMode(%s)', value);
-    await this.command({ mode: value }, () => this.client.setMode(this.deviceId, value));
-
-    // Side effects observed from device testing
-    if (value === Mode.Auto) {
-      this.state.airflow = Airflow.Low;
-    }
+  setMode(value: Mode): void {
+    this.log.debug('device:setMode()', value);
+    this.controls.want({ power: Power.On, mode: value }, value === Mode.Auto ? ['airflow'] : []);
   }
 
-  async setAirflow(value: Airflow): Promise<void> {
-    this.log.debug('device:setAirflow(%s)', value);
-    await this.ensureOn();
-
-    await this.command({ airflow: value }, async () => {
-      // Device auto-switches to manual when setting airflow, but we need
-      // a delay between mode change and airflow command or the airflow
-      // command gets dropped by the device
-      if (this.state.mode !== Mode.Manual) {
-        await this.setMode(Mode.Manual);
-        await new Promise(r => setTimeout(r, COMMAND_DELAY_MS));
-      }
-
-      await this.client.setAirflow(this.deviceId, value);
-    });
-
-    // Side effects observed from device testing
-    if (value === Airflow.Sleep) {
-      this.state.plasmawave = Plasmawave.Off;
-    }
+  setAirflow(value: Airflow): void {
+    this.log.debug('device:setAirflow()', value);
+    this.controls.want({ power: Power.On, mode: Mode.Manual, airflow: value });
   }
 
-  async setPlasmawave(value: Plasmawave): Promise<void> {
+  setPlasmawave(value: Plasmawave): void {
     this.log.debug('device:setPlasmawave()', value);
-    await this.ensureOn();
-    await this.command({ plasmawave: value }, () => this.client.setPlasmawave(this.deviceId, value));
+    this.controls.want({ power: Power.On, plasmawave: value });
   }
 
-  async setChildLock(value: ChildLock): Promise<void> {
+  setChildLock(value: ChildLock): void {
     this.log.debug('device:setChildLock()', value);
-    await this.command({ childLock: value }, () => this.client.setChildLock(this.deviceId, value));
+    this.controls.want({ childLock: value });
   }
 
-  async setPollutionLamp(value: PollutionLamp): Promise<void> {
+  setPollutionLamp(value: PollutionLamp): void {
     this.log.debug('device:setPollutionLamp()', value);
-    await this.command({ pollutionLamp: value }, () => this.client.setPollutionLamp(this.deviceId, value));
+    this.controls.want({ pollutionLamp: value });
   }
 
-  async setUV(value: UV): Promise<void> {
+  setUV(value: UV): void {
     this.log.debug('device:setUV()', value);
-    await this.command({ uv: value }, () => this.client.setUV(this.deviceId, value));
+    this.controls.want({ uv: value });
   }
 
-  async setBrightness(value: Brightness): Promise<void> {
+  setBrightness(value: Brightness): void {
     this.log.debug('device:setBrightness()', value);
-    await this.command({ brightness: value }, () => this.client.setBrightness(this.deviceId, value));
+    this.controls.want({ brightness: value });
   }
 
-  // Private methods
+  // Purifier, for the control loop
 
-  private async command(expected: Partial<DeviceStatus>, send: () => Promise<unknown>): Promise<void> {
-    const previous = this.getState();
-    const held = this.commands.begin(expected);
-    Object.assign(this.state, expected);
+  reported(): Partial<Controls> {
+    return this.state;
+  }
 
-    try {
-      await retryAfterBlip(send, COMMAND_RETRY_DELAY_MS);
-    } catch (e) {
-      if (held.cancel()) {
-        Object.keys(expected).forEach(key => Object.assign(this.state, { [key]: previous[key as keyof DeviceState] }));
-      }
-      throw e;
+  async send(control: Control, value: Controls[Control]): Promise<void> {
+    await retryAfterBlip(() => this.request(control, value), COMMAND_RETRY_DELAY_MS);
+  }
+
+  assume(control: Control, value: Controls[Control]): void {
+    Object.assign(this.state, { [control]: value }, sideEffects(control, value));
+  }
+
+  private request(control: Control, value: Controls[Control]): Promise<unknown> {
+    switch (control) {
+      case 'power':
+        return this.client.setPower(this.deviceId, value as Power);
+      case 'mode':
+        return this.client.setMode(this.deviceId, value as Mode);
+      case 'airflow':
+        return this.client.setAirflow(this.deviceId, value as Airflow);
+      case 'plasmawave':
+        return this.client.setPlasmawave(this.deviceId, value as Plasmawave);
+      case 'childLock':
+        return this.client.setChildLock(this.deviceId, value as ChildLock);
+      case 'pollutionLamp':
+        return this.client.setPollutionLamp(this.deviceId, value as PollutionLamp);
+      case 'uv':
+        return this.client.setUV(this.deviceId, value as UV);
+      case 'brightness':
+        return this.client.setBrightness(this.deviceId, value as Brightness);
     }
-
-    held.settle();
   }
+}
 
-  private async ensureOn(): Promise<boolean> {
-    if (this.state.power === Power.On) {
-      this.log.debug('device:ensureOn()', 'already on');
-      return false;
-    }
-
-    this.log.debug('device:ensureOn()');
-    await this.setPower(Power.On);
-    return true;
+// What a purifier changes on its own after a command, observed from device testing.
+function sideEffects(control: Control, value: Controls[Control]): Partial<Controls> {
+  if (control === 'power') {
+    return value === Power.Off ? { mode: Mode.Auto, plasmawave: Plasmawave.Off } : { plasmawave: Plasmawave.On };
   }
+  if (control === 'mode' && value === Mode.Auto) {
+    return { airflow: Airflow.Low };
+  }
+  if (control === 'airflow' && value === Airflow.Sleep) {
+    return { plasmawave: Plasmawave.Off };
+  }
+  return {};
 }

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Airflow, AirQuality, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError, WinixClient } from 'winix-api';
+import {
+  Airflow, AirQuality, ChildLock, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError, WinixClient,
+} from 'winix-api';
 import { Device } from '../src/device';
 
 vi.mock('winix-api', async () => {
@@ -9,6 +11,7 @@ vi.mock('winix-api', async () => {
     Airflow: { Low: '01', Medium: '02', High: '03', Turbo: '05', Sleep: '06' },
     AirQuality: { Good: '01', Fair: '02', Poor: '03' },
     Plasmawave: { Off: '0', On: '1' },
+    ChildLock: { Off: '0', On: '1' },
   };
 
   class RateLimitError extends Error {
@@ -27,10 +30,11 @@ vi.mock('winix-api', async () => {
 
   const WinixClient = vi.fn().mockImplementation(() => ({
     getDeviceStatus: vi.fn(),
-    setPower: vi.fn(),
-    setMode: vi.fn(),
-    setAirflow: vi.fn(),
-    setPlasmawave: vi.fn(),
+    setPower: vi.fn().mockName('setPower'),
+    setMode: vi.fn().mockName('setMode'),
+    setAirflow: vi.fn().mockName('setAirflow'),
+    setPlasmawave: vi.fn().mockName('setPlasmawave'),
+    setChildLock: vi.fn().mockName('setChildLock'),
   }));
 
   return { ...enums, WinixClient, RateLimitError, UpstreamUnavailableError };
@@ -42,6 +46,8 @@ const mockLog = {
   warn: vi.fn(),
   error: vi.fn(),
 } as any;
+
+const listener = { changed: vi.fn(), check: vi.fn() };
 
 const DEVICE_ID = 'test-device-123';
 
@@ -64,7 +70,7 @@ describe('Device', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     client = new WinixClient('us-east-1:test-identity-id');
-    device = new Device(DEVICE_ID, mockLog, client);
+    device = new Device(DEVICE_ID, mockLog, client, listener);
   });
 
   afterEach(() => {
@@ -168,159 +174,96 @@ describe('Device', () => {
     });
   });
 
-  describe('setPower', () => {
-    it('should call API and update state', async () => {
-      await device.setPower(Power.On);
-      expect(client.setPower).toHaveBeenCalledWith(DEVICE_ID, Power.On);
-      expect(device.getPower()).toBe(Power.On);
-    });
+  describe('commands', () => {
+    const settle = () => vi.advanceTimersByTimeAsync(60 * 1000);
+    const sent = () => [client.setPower, client.setMode, client.setAirflow, client.setPlasmawave, client.setChildLock]
+      .flatMap(send => vi.mocked(send).mock.calls.map((call, i) => ({
+        command: `${vi.mocked(send).getMockName()}(${call[1]})`,
+        order: vi.mocked(send).mock.invocationCallOrder[i],
+      })))
+      .sort((a, b) => a.order - b.order)
+      .map(({ command }) => command);
 
-    it('should skip if no change', async () => {
-      expect(device.getPower()).toBe(Power.Off);
-      await device.setPower(Power.Off);
-      expect(client.setPower).not.toHaveBeenCalled();
-    });
-
-    it('should reset mode and plasmawave on power off', async () => {
-      device.apply(mockStatus);
-
-      await device.setPower(Power.Off);
-      expect(device.getMode()).toBe(Mode.Auto);
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
-    });
-
-    it('should restore plasmawave on power on', async () => {
-      await device.setPower(Power.On);
-      expect(device.getPlasmawave()).toBe(Plasmawave.On);
-    });
-
-    it('should leave state unchanged when the command is rate limited', async () => {
-      device.apply(mockStatus);
-
-      vi.mocked(client.setPower).mockRejectedValue(new RateLimitError());
-      await expect(device.setPower(Power.Off)).rejects.toThrow(RateLimitError);
-
-      expect(device.getPower()).toBe(Power.On);
-    });
-  });
-
-  describe('setMode', () => {
     beforeEach(() => {
       device.apply(mockStatus);
     });
 
-    it('should call API and update state', async () => {
-      await device.setMode(Mode.Manual);
-      expect(client.setMode).toHaveBeenCalledWith(DEVICE_ID, Mode.Manual);
-      expect(device.getMode()).toBe(Mode.Manual);
+    it('should show the new value at once and send it after', async () => {
+      device.setPlasmawave(Plasmawave.Off);
+
+      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      expect(listener.changed).toHaveBeenCalledTimes(1);
+      expect(client.setPlasmawave).not.toHaveBeenCalled();
+
+      await settle();
+      expect(sent()).toEqual(['setPlasmawave(0)']);
+      expect(listener.check).toHaveBeenCalledTimes(1);
     });
 
-    it('should reset airflow when switching to auto', async () => {
-      await device.setMode(Mode.Manual);
-      vi.clearAllMocks();
+    it('should send nothing when the purifier is already there', async () => {
+      device.setPower(Power.On);
+      device.setMode(Mode.Auto);
+      await settle();
 
-      await device.setMode(Mode.Auto);
+      expect(sent()).toEqual([]);
+    });
+
+    it('should leave Auto before setting a speed', async () => {
+      device.setAirflow(Airflow.High);
+
+      expect(device.getMode()).toBe(Mode.Manual);
+      expect(device.getAirflow()).toBe(Airflow.High);
+
+      await settle();
+      expect(sent()).toEqual(['setMode(02)', 'setAirflow(03)']);
+    });
+
+    it('should send only the speed when already in manual', async () => {
+      device.apply({ mode: Mode.Manual });
+      device.setAirflow(Airflow.High);
+      await settle();
+
+      expect(sent()).toEqual(['setAirflow(03)']);
+    });
+
+    it('should turn the purifier on first when it is off', async () => {
+      device.apply({ power: Power.Off });
+      device.setAirflow(Airflow.Sleep);
+
+      expect(device.getPower()).toBe(Power.On);
+
+      await settle();
+      expect(sent()).toEqual(['setPower(1)', 'setMode(02)', 'setAirflow(06)']);
+    });
+
+    it('should forget a speed when Auto is asked for after it', async () => {
+      device.setAirflow(Airflow.High);
+      device.setMode(Mode.Auto);
+      await settle();
+
+      expect(sent()).toEqual([]);
       expect(device.getAirflow()).toBe(Airflow.Low);
     });
-  });
 
-  describe('setAirflow', () => {
-    beforeEach(() => {
-      device.apply({ ...mockStatus, mode: Mode.Manual });
+    it('should send only power when turned off after other writes', async () => {
+      device.setAirflow(Airflow.High);
+      device.setPlasmawave(Plasmawave.Off);
+      device.setPower(Power.Off);
+      await settle();
+
+      expect(sent()).toEqual(['setPower(0)']);
     });
 
-    it('should call API and update state when already in manual', async () => {
-      await device.setAirflow(Airflow.High);
-      expect(client.setAirflow).toHaveBeenCalledWith(DEVICE_ID, Airflow.High);
-      expect(device.getAirflow()).toBe(Airflow.High);
-      expect(client.setMode).not.toHaveBeenCalled();
+    it('should not turn the purifier on for a child lock', async () => {
+      device.apply({ power: Power.Off });
+      device.setChildLock(ChildLock.On);
+      await settle();
+
+      expect(sent()).toEqual(['setChildLock(1)']);
     });
 
-    it('should switch to manual mode with delay before setting airflow', async () => {
-      device.apply(mockStatus);
-
-      const setAirflowPromise = device.setAirflow(Airflow.High);
-      await vi.advanceTimersByTimeAsync(1500);
-      await setAirflowPromise;
-
-      expect(client.setMode).toHaveBeenCalledWith(DEVICE_ID, Mode.Manual);
-      expect(client.setAirflow).toHaveBeenCalledWith(DEVICE_ID, Airflow.High);
-    });
-
-    it('should set plasmawave off when setting sleep', async () => {
-      await device.setAirflow(Airflow.Sleep);
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
-    });
-  });
-
-  describe('setPlasmawave', () => {
-    beforeEach(() => {
-      device.apply(mockStatus);
-    });
-
-    it('should call API and update state', async () => {
-      await device.setPlasmawave(Plasmawave.Off);
-      expect(client.setPlasmawave).toHaveBeenCalledWith(DEVICE_ID, Plasmawave.Off);
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
-    });
-  });
-
-  describe('a command that hits a Winix outage', () => {
-    beforeEach(() => {
-      device.apply(mockStatus);
-    });
-
-    it('should be sent once more after a short wait', async () => {
-      vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new UpstreamUnavailableError('HTTP 503'));
-
-      const command = device.setPlasmawave(Plasmawave.Off);
-      await vi.advanceTimersByTimeAsync(1000);
-      await command;
-
-      expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
-    });
-
-    it('should fail and leave state unchanged when the second try fails too', async () => {
-      vi.mocked(client.setPlasmawave).mockRejectedValue(new UpstreamUnavailableError('HTTP 503'));
-
-      const command = expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(UpstreamUnavailableError);
-      await vi.advanceTimersByTimeAsync(1000);
-      await command;
-
-      expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
-      expect(device.getPlasmawave()).toBe(Plasmawave.On);
-    });
-
-    it('should not be sent again when Winix is rate limiting', async () => {
-      vi.mocked(client.setPlasmawave).mockRejectedValue(new RateLimitError());
-
-      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
-
-      expect(client.setPlasmawave).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('reports that arrive around a command', () => {
-    beforeEach(() => {
-      device.apply(mockStatus);
-    });
-
-    it('should keep the commanded speed when the switch to manual reports the old one', async () => {
-      const setting = device.setAirflow(Airflow.Turbo);
-      await vi.advanceTimersByTimeAsync(0);
-
-      device.apply({ mode: Mode.Manual, airflow: Airflow.Low });
-      expect(device.getMode()).toBe(Mode.Manual);
-      expect(device.getAirflow()).toBe(Airflow.Turbo);
-
-      await vi.advanceTimersByTimeAsync(1500);
-      await setting;
-      expect(device.getAirflow()).toBe(Airflow.Turbo);
-    });
-
-    it('should ignore a report of the previous value right after a command', async () => {
-      await device.setPlasmawave(Plasmawave.Off);
+    it('should keep showing what was asked for when a report still has the old value', () => {
+      device.setPlasmawave(Plasmawave.Off);
 
       device.apply({ plasmawave: Plasmawave.On, ambientLight: 7 });
 
@@ -328,32 +271,81 @@ describe('Device', () => {
       expect(device.getAmbientLight()).toBe(7);
     });
 
-    it('should believe the purifier again once the command has had time to settle', async () => {
-      await device.setPlasmawave(Plasmawave.Off);
-      await vi.advanceTimersByTimeAsync(2500);
+    it('should believe the purifier again once the command is done', async () => {
+      device.setPlasmawave(Plasmawave.Off);
+      await settle();
 
       device.apply({ plasmawave: Plasmawave.On });
 
       expect(device.getPlasmawave()).toBe(Plasmawave.On);
     });
 
-    it('should believe the purifier straight away after it confirms the command', async () => {
-      await device.setPlasmawave(Plasmawave.Off);
+    describe('when no reading follows', () => {
+      it('should reset mode and plasmawave on power off', async () => {
+        device.setPower(Power.Off);
+        await settle();
 
-      device.apply({ plasmawave: Plasmawave.Off });
-      device.apply({ plasmawave: Plasmawave.On });
+        expect(device.getPower()).toBe(Power.Off);
+        expect(device.getMode()).toBe(Mode.Auto);
+        expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      });
 
-      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+      it('should restore plasmawave on power on', async () => {
+        device.apply({ power: Power.Off, plasmawave: Plasmawave.Off });
+        device.setPower(Power.On);
+        await settle();
+
+        expect(device.getPlasmawave()).toBe(Plasmawave.On);
+      });
+
+      it('should reset airflow when switching to auto', async () => {
+        device.apply({ mode: Mode.Manual, airflow: Airflow.High });
+        device.setMode(Mode.Auto);
+        await settle();
+
+        expect(device.getAirflow()).toBe(Airflow.Low);
+      });
+
+      it('should set plasmawave off when setting sleep', async () => {
+        device.setAirflow(Airflow.Sleep);
+        await settle();
+
+        expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      });
     });
 
-    it('should believe the purifier straight away when the command fails', async () => {
-      vi.mocked(client.setPlasmawave).mockRejectedValue(new RateLimitError());
-      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
-      expect(device.getPlasmawave()).toBe(Plasmawave.On);
+    describe('that hit a Winix outage', () => {
+      it('should be sent once more after a short wait', async () => {
+        vi.mocked(client.setPlasmawave).mockRejectedValueOnce(new UpstreamUnavailableError('HTTP 503'));
 
-      device.apply({ plasmawave: Plasmawave.Off });
+        device.setPlasmawave(Plasmawave.Off);
+        await settle();
 
-      expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+        expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
+        expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      });
+
+      it('should go back to the last report and warn when the second try fails too', async () => {
+        vi.mocked(client.setPlasmawave).mockRejectedValue(new UpstreamUnavailableError('HTTP 503'));
+
+        device.setPlasmawave(Plasmawave.Off);
+        await settle();
+
+        expect(client.setPlasmawave).toHaveBeenCalledTimes(2);
+        expect(device.getPlasmawave()).toBe(Plasmawave.On);
+        expect(mockLog.warn).toHaveBeenCalledTimes(1);
+        expect(listener.changed).toHaveBeenCalledTimes(2);
+      });
+
+      it('should not be sent again when Winix is rate limiting', async () => {
+        vi.mocked(client.setPlasmawave).mockRejectedValue(new RateLimitError());
+
+        device.setPlasmawave(Plasmawave.Off);
+        await settle();
+
+        expect(client.setPlasmawave).toHaveBeenCalledTimes(1);
+        expect(device.getPlasmawave()).toBe(Plasmawave.On);
+      });
     });
   });
 

@@ -92,8 +92,7 @@ describe.runIf(canRun)('rate limiting integration', () => {
   it('should still send commands while status is blocked', async () => {
     const plasmawave = device.getPlasmawave();
 
-    await expect(device.setPlasmawave(plasmawave)).resolves.toBeUndefined();
-    expect(device.getPlasmawave()).toBe(plasmawave);
+    await expect(new WinixClient(identityId).setPlasmawave(DEVICE_ID!, plasmawave)).resolves.toBeDefined();
   }, 15_000);
 
   it('should stay reachable while rate limited and recover after Retry-After', async () => {

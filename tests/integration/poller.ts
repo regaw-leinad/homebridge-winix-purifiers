@@ -16,7 +16,7 @@ export function polledDevice(
   client: WinixClient,
   onUpdate: () => void = () => undefined,
 ): PolledDevice {
-  const device = new Device(deviceId, log, client);
+  const device = new Device(deviceId, log, client, { changed: onUpdate, check: () => poller.refresh() });
   const poller = new DevicePoller(deviceId, client, { ...DEFAULT_POLLING_SETTINGS, intervalMs }, {
     status: status => {
       device.apply(status);

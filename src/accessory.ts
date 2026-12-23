@@ -1,7 +1,6 @@
 import { CharacteristicValue, HAPStatus, PlatformAccessory, Service, WithUUID } from 'homebridge';
 import {
-  Airflow, Attribute, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, PollutionLamp, Power, RateLimitError,
-  UpstreamUnavailableError, UV,
+  Airflow, Attribute, Brightness, ChildLock, DeviceStatus, Mode, Plasmawave, PollutionLamp, Power, UV,
 } from 'winix-api';
 import { airQualityLevel, AirQualityLevel, pm10Density } from './air-quality';
 import { DeviceContext, WinixPurifierPlatform } from './platform';
@@ -59,7 +58,10 @@ export class WinixPurifierAccessory {
     const { deviceId, deviceAlias } = accessory.context.device;
 
     this.deviceId = deviceId;
-    this.device = new Device(deviceId, this.log, this.platform.client, accessory.context.attributes);
+    this.device = new Device(deviceId, this.log, this.platform.client, {
+      changed: () => this.sendHomekitUpdate(),
+      check: () => this.source.refresh(deviceId),
+    }, accessory.context.attributes);
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
@@ -81,10 +83,9 @@ export class WinixPurifierAccessory {
     characteristics.get(this.purifier, this.Characteristic.TargetAirPurifierState)
       .onGet(this.getTargetState.bind(this))
       .onSet(this.setTargetState.bind(this));
-    // Not awaited: leaving Auto first can outlast HAP's 3s/10s set limits.
     characteristics.get(this.purifier, this.Characteristic.RotationSpeed)
       .onGet(this.getRotationSpeed.bind(this))
-      .onSet(debounce(this.setRotationSpeed.bind(this), 500, e => this.onRotationSpeedError(e)));
+      .onSet(this.setRotationSpeed.bind(this));
     characteristics.get(this.purifier, this.Characteristic.FilterLifeLevel)
       .onGet(this.getFilterLifeLevel.bind(this));
     characteristics.get(this.purifier, this.Characteristic.FilterChangeIndication)
@@ -113,6 +114,7 @@ export class WinixPurifierAccessory {
   }
 
   stop(): void {
+    this.device.stop();
     this.source.unwatch(this.deviceId);
   }
 
@@ -297,9 +299,7 @@ export class WinixPurifierAccessory {
   async setActiveState(state: CharacteristicValue) {
     const power: Power = state === this.Characteristic.Active.ACTIVE ? Power.On : Power.Off;
     this.log.debug(`accessory:setActiveState(${state})`, power);
-    await this.device.setPower(power);
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
+    this.device.setPower(power);
   }
 
   getCurrentState(): CharacteristicValue {
@@ -319,9 +319,7 @@ export class WinixPurifierAccessory {
   async setTargetState(state: CharacteristicValue): Promise<void> {
     const newMode: Mode = state === this.Characteristic.TargetAirPurifierState.AUTO ? Mode.Auto : Mode.Manual;
     this.log.debug(`accessory:setTargetState(${state})`, newMode);
-    await this.device.setMode(newMode);
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
+    this.device.setMode(newMode);
   }
 
   getRotationSpeed(): CharacteristicValue {
@@ -336,17 +334,6 @@ export class WinixPurifierAccessory {
     return this.toRotationSpeed(airflow);
   }
 
-  private onRotationSpeedError(e: unknown): void {
-    if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
-      this.log.warn(`error setting rotation speed: Winix API transient: ${e.constructor.name}: ${e.message}`);
-    } else {
-      this.log.error('error setting rotation speed:', e instanceof Error ? e.message : String(e));
-    }
-    // Revert from last-known state: no API call, so it works while the device is rate limited.
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
-  }
-
   async setRotationSpeed(state: CharacteristicValue): Promise<void> {
     const airflow: Airflow | null = this.toAirflow(state);
     this.log.debug(`accessory:setRotationSpeed(${state}):`, airflow);
@@ -356,9 +343,7 @@ export class WinixPurifierAccessory {
       return;
     }
 
-    await this.device.setAirflow(airflow);
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
+    this.device.setAirflow(airflow);
   }
 
   getAirQuality(): CharacteristicValue {
@@ -405,8 +390,7 @@ export class WinixPurifierAccessory {
   async setPollutionLamp(state: CharacteristicValue): Promise<void> {
     const pollutionLamp = state ? PollutionLamp.On : PollutionLamp.Off;
     this.log.debug(`accessory:setPollutionLamp(${state})`, pollutionLamp);
-    await this.device.setPollutionLamp(pollutionLamp);
-    this.sendHomekitUpdate();
+    this.device.setPollutionLamp(pollutionLamp);
   }
 
   getUV(): CharacteristicValue {
@@ -417,8 +401,7 @@ export class WinixPurifierAccessory {
   async setUV(state: CharacteristicValue): Promise<void> {
     const uv = state ? UV.On : UV.Off;
     this.log.debug(`accessory:setUV(${state})`, uv);
-    await this.device.setUV(uv);
-    this.sendHomekitUpdate();
+    this.device.setUV(uv);
   }
 
   getChildLock(): CharacteristicValue {
@@ -437,8 +420,7 @@ export class WinixPurifierAccessory {
       return;
     }
 
-    await this.device.setChildLock(childLock);
-    this.sendHomekitUpdate();
+    this.device.setChildLock(childLock);
   }
 
   getDisplayLightOn(): CharacteristicValue {
@@ -471,17 +453,13 @@ export class WinixPurifierAccessory {
 
     // The display is dark while the purifier is off, and a light must never turn the purifier on.
     if (current.power === Power.On && target !== current.brightness) {
-      await this.device.setBrightness(target);
+      this.device.setBrightness(target);
     }
     this.sendHomekitUpdate();
   }
 
   private onDisplayLightError(e: unknown): void {
-    if (e instanceof RateLimitError || e instanceof UpstreamUnavailableError) {
-      this.log.warn(`error setting display light: Winix API transient: ${e.constructor.name}: ${e.message}`);
-    } else {
-      this.log.error('error setting display light:', e instanceof Error ? e.message : String(e));
-    }
+    this.log.error('error setting display light:', e instanceof Error ? e.message : String(e));
     this.sendHomekitUpdate();
   }
 
@@ -495,9 +473,7 @@ export class WinixPurifierAccessory {
   async setPlasmawave(state: CharacteristicValue): Promise<void> {
     const plasmawave: Plasmawave = this.toPlasmawave(state);
     this.log.debug(`accessory:setPlasmawave(${state}):`, plasmawave);
-    await this.device.setPlasmawave(plasmawave);
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
+    this.device.setPlasmawave(plasmawave);
   }
 
   getAmbientLight(): CharacteristicValue {
@@ -546,9 +522,7 @@ export class WinixPurifierAccessory {
   async setSleepSwitchState(state: CharacteristicValue): Promise<void> {
     const airflow: Airflow = state ? Airflow.Sleep : Airflow.Low;
     this.log.debug(`accessory:setSleepSwitchState(${state})`, airflow);
-    await this.device.setAirflow(airflow);
-    this.sendHomekitUpdate();
-    this.source.refresh(this.deviceId);
+    this.device.setAirflow(airflow);
   }
 
   getFilterLifeLevel(): CharacteristicValue {
