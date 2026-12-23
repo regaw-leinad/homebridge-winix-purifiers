@@ -278,6 +278,21 @@ describe('ControlLoop', () => {
       expect(listener.check).toHaveBeenCalledTimes(1);
     });
 
+    it('should keep a command that went out before the rejected one', async () => {
+      purifier.send = async (control, value) => {
+        purifier.sends.push(`${control}=${value}`);
+        if (control === 'airflow') {
+          throw new Error('boom');
+        }
+      };
+      loop.want({ mode: Mode.Manual, airflow: Airflow.High });
+      await settle();
+
+      expect(purifier.assumed).toEqual(['mode=02']);
+      expect(purifier.state.mode).toBe(Mode.Manual);
+      expect(purifier.state.airflow).toBe(Airflow.Low);
+    });
+
     it('should log an unexpected failure as an error', async () => {
       loop.want({ airflow: Airflow.High });
       await settle();

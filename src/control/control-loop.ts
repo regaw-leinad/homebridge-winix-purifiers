@@ -103,7 +103,7 @@ export class ControlLoop {
       }
       const reading = this.listen([...this.unconfirmed.keys()], () => true);
       if (!await this.arrives(reading, this.settings.checkTimeoutMs)) {
-        this.unconfirmed.forEach((value, control) => this.purifier.assume(control, value));
+        this.assumeUnconfirmed();
       }
       this.unconfirmed.clear();
     }
@@ -154,10 +154,15 @@ export class ControlLoop {
       this.wait = null;
       this.logFailure(control, e);
       this.target = {};
-      this.unconfirmed.clear();
+      this.assumeUnconfirmed();
       this.listener.changed();
     }
     return true;
+  }
+
+  private assumeUnconfirmed(): void {
+    this.unconfirmed.forEach((value, control) => this.purifier.assume(control, value));
+    this.unconfirmed.clear();
   }
 
   /** Resolves when a report carrying one of the controls arrives and answers the question. */
