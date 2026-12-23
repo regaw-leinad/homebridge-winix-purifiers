@@ -14,10 +14,10 @@
   <a href="https://www.npmjs.com/package/homebridge-winix-purifiers"><img src="https://img.shields.io/npm/dt/homebridge-winix-purifiers?style=for-the-badge&logo=icloud" alt="npm downloads"></a>
 </p>
 
-- **Live device updates.** Change something on the purifier or in the Winix app and the Home app follows, with no waiting on a poll.
-- **Works with any Wi-Fi Winix purifier.** Each one gets the tiles it supports, so there is no model list to wait on.
-- **Set up in a minute.** Sign in once and every purifier on your account is added.
-- **Looks after itself.** It stays signed in, falls back to polling if the live connection drops, and shows an unplugged purifier as No Response instead of its last state.
+- Changes made on the purifier or in the Winix app show up in the Home app right away.
+- Works with any Wi-Fi Winix purifier, with no supported-model list to wait on.
+- Sign in once and every purifier on your account is added.
+- An unplugged purifier shows as No Response, not as its last state.
 
 ## Getting started
 
