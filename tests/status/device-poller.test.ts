@@ -57,7 +57,7 @@ describe('DevicePoller', () => {
     vi.useFakeTimers();
     vi.resetAllMocks();
     pollers = [];
-    device = new Device(DEVICE_ID, mockLog, client as unknown as WinixClient);
+    device = new Device(DEVICE_ID, mockLog, client as unknown as WinixClient, { changed: vi.fn(), check: vi.fn() });
     poller = newPoller();
   });
 
@@ -283,7 +283,9 @@ describe('DevicePoller', () => {
       poller.start();
 
       client.setPlasmawave.mockRejectedValueOnce(new RateLimitError(600_000));
-      await expect(device.setPlasmawave(Plasmawave.Off)).rejects.toThrow(RateLimitError);
+      device.setPlasmawave(Plasmawave.Off);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(client.setPlasmawave).toHaveBeenCalledTimes(1);
       client.getDeviceStatus.mockClear();
 
       poller.refresh();

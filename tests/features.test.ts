@@ -7,7 +7,6 @@ import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
 import { WinixModelGroup } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
 import { ModelCatalog } from '../src/catalog';
-import { COMMAND_RETRY_DELAY_MS as RETRY_DELAY_MS } from '../src/device';
 import { axios, FakeWinix, hap, newAccessory, setupAccessory, SetupOptions } from './harness';
 import catalogFixture from './fixtures/winix-catalog.json';
 import configSchema from '../config.schema.json';
@@ -282,17 +281,28 @@ describe('features from what the purifier reports', () => {
       expect(tile(off.accessory, name)!.getCharacteristic(On).value).toBe(false);
     });
 
-    it('turns on and off without a status request', async () => {
+    it('turns on and off', async () => {
       const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
       const toggle = tile(accessory, name)!.getCharacteristic(On);
 
       expect(await hapWrite(toggle, true)).toBe(0);
       expect(toggle.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(await hapWrite(toggle, false)).toBe(0);
       await vi.advanceTimersByTimeAsync(10_000);
 
       expect(winix.controlRequests()).toEqual([`${attribute}:1`, `${attribute}:0`]);
-      expect(winix.statusRequests()).toBe(0);
+    });
+
+    it('sends nothing when turned on and straight back off', async () => {
+      const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
+      const toggle = tile(accessory, name)!.getCharacteristic(On);
+
+      await hapWrite(toggle, true);
+      await hapWrite(toggle, false);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(winix.controlRequests()).toEqual([]);
     });
 
     it('never turns the purifier on', async () => {
@@ -304,14 +314,16 @@ describe('features from what the purifier reports', () => {
       expect(winix.controlRequests()).toEqual([`${attribute}:1`]);
     });
 
-    it('fails the HomeKit write when Winix rejects it', async () => {
+    it('goes back to off when Winix rejects it', async () => {
       const { accessory, hapWrite } = await start({ ...XQ, [attribute]: '0' });
       winix.failControl[attribute] = 503;
+      const toggle = tile(accessory, name)!.getCharacteristic(On);
 
-      const write = hapWrite(tile(accessory, name)!.getCharacteristic(On), true);
-      await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+      expect(await hapWrite(toggle, true)).toBe(0);
+      expect(toggle.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
 
-      expect(await write).not.toBe(0);
+      expect(toggle.value).toBe(false);
     });
 
     it('is left off unless switched on in the config', async () => {
@@ -380,18 +392,18 @@ describe('features from what the purifier reports', () => {
         expect(tile(accessory, 'childLock')!.getCharacteristic(On).value).toBe(true);
       });
 
-      it('locks and unlocks without a status request', async () => {
+      it('locks and unlocks', async () => {
         const { accessory, hapWrite } = await startC710();
         const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
         expect(lock.value).toBe(false);
 
         expect(await hapWrite(lock, true)).toBe(0);
         expect(lock.value).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
         expect(await hapWrite(lock, false)).toBe(0);
         await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual(['A08:1', 'A08:0']);
-        expect(winix.statusRequests()).toBe(0);
       });
 
       it('sends nothing and stays unlocked while the purifier is off', async () => {
@@ -405,15 +417,16 @@ describe('features from what the purifier reports', () => {
         expect(winix.controlRequests()).toEqual([]);
       });
 
-      it('fails the HomeKit write when Winix rejects it', async () => {
+      it('goes back to unlocked when Winix rejects it', async () => {
         const { accessory, hapWrite } = await startC710();
         winix.failControl.A08 = 503;
         const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
 
-        const write = hapWrite(lock, true);
-        await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+        expect(await hapWrite(lock, true)).toBe(0);
+        expect(lock.value).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
 
-        expect(await write).not.toBe(0);
+        expect(lock.value).toBe(false);
       });
     });
 
@@ -436,7 +449,7 @@ describe('features from what the purifier reports', () => {
         const { brightness, hapWrite } = await startLight({ ...C710, A16: level === '70' ? '30' : '70' });
 
         await hapWrite(brightness, percent);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual([`A16:${level}`]);
         expect(brightness.value).toBe(Number(level));
@@ -446,12 +459,12 @@ describe('features from what the purifier reports', () => {
         const { on, brightness, hapWrite } = await startLight({ ...C710, A16: '30' });
 
         await hapWrite(on, false);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
         expect(on.value).toBe(false);
         expect(brightness.value).toBe(30);
 
         await hapWrite(on, true);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
         expect(winix.controlRequests()).toEqual(['A16:0', 'A16:30']);
         expect(on.value).toBe(true);
       });
@@ -461,7 +474,7 @@ describe('features from what the purifier reports', () => {
 
         await hapWrite(on, true);
         await hapWrite(brightness, 100);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual(['A16:100']);
       });
@@ -470,7 +483,7 @@ describe('features from what the purifier reports', () => {
         const { brightness, hapWrite } = await startLight();
 
         await hapWrite(brightness, 75);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual([]);
         expect(brightness.value).toBe(70);
@@ -481,19 +494,19 @@ describe('features from what the purifier reports', () => {
         expect(on.value).toBe(false);
 
         await hapWrite(on, true);
-        await vi.advanceTimersByTimeAsync(250);
+        await vi.advanceTimersByTimeAsync(10_000);
 
         expect(winix.controlRequests()).toEqual([]);
         expect(on.value).toBe(false);
       });
 
-      it('makes no status request after a change', async () => {
+      it('checks a change with one status request', async () => {
         const { brightness, hapWrite } = await startLight();
 
         await hapWrite(brightness, 100);
         await vi.advanceTimersByTimeAsync(60_000);
 
-        expect(winix.statusRequests()).toBe(0);
+        expect(winix.statusRequests()).toBe(1);
       });
 
       it('reverts and warns when Winix rejects the change', async () => {
@@ -501,10 +514,11 @@ describe('features from what the purifier reports', () => {
         winix.failControl.A16 = 503;
 
         await hapWrite(brightness, 100);
-        await vi.advanceTimersByTimeAsync(250 + RETRY_DELAY_MS);
+        expect(brightness.value).toBe(100);
+        await vi.advanceTimersByTimeAsync(10_000);
 
         expect(brightness.value).toBe(70);
-        expect(logger.warn.mock.calls.filter(c => String(c[0]).includes('display light'))).toHaveLength(1);
+        expect(logger.warn.mock.calls.filter(c => String(c[0]).includes('brightness'))).toHaveLength(1);
       });
     });
   });
