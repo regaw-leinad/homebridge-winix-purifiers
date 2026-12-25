@@ -144,7 +144,7 @@ export class SettingsHold {
       return;
     }
     this.failedRestores = 0;
-    this.log.warn(`hold settings: could not put back ${Object.keys(left).join(', ')}, holding what the purifier reports`);
+    this.log.warn(`virtual child lock could not put back ${Object.keys(left).join(', ')}, keeping what the purifier reports`);
     this.capture();
   }
 
@@ -166,7 +166,7 @@ export class SettingsHold {
       return;
     }
     this.restoring = true;
-    this.log.info('hold settings: changed on the purifier, putting back', describe(changes));
+    this.log.info('settings changed on the purifier, virtual child lock is putting back', describe(changes));
     this.purifier.want(changes);
   }
 
@@ -181,7 +181,7 @@ export class SettingsHold {
 
     if (!this.resting) {
       this.resting = true;
-      this.log.warn(`hold settings: put back ${this.restores.length} times in a row, resting before trying again`);
+      this.log.warn(`virtual child lock put settings back ${this.restores.length} times in a row, resting`);
     }
     this.timer = setTimeout(() => this.restore(), this.settings.windowMs - (now - this.restores[0]));
     return true;

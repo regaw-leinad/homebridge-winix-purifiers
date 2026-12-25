@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Airflow, Mode, Plasmawave, Power } from 'winix-api';
 import {
-  HeldPurifier, HeldSettings, HoldSettings, HoldState, HoldStore, SettingsHold,
+  drift, HeldPurifier, HeldSettings, HoldSettings, HoldState, HoldStore, SettingsHold,
 } from '../../src/control/settings-hold';
 
 const SETTINGS: HoldSettings = { quietMs: 2000, maxFailedRestores: 2, maxRestores: 3, windowMs: 60_000 };
@@ -291,5 +291,158 @@ describe('SettingsHold', () => {
       await vi.advanceTimersByTimeAsync(SETTINGS.windowMs);
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores + 1);
     });
+
+    it('should never rest when the restores are spread over time', async () => {
+      for (let press = 0; press < SETTINGS.maxRestores * 3; press++) {
+        await pressAndRestore();
+        await vi.advanceTimersByTimeAsync(SETTINGS.windowMs / 2);
+      }
+
+      expect(purifier.wants).toHaveLength(SETTINGS.maxRestores * 3);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it('should end a rest when turned off and on', async () => {
+      for (let press = 0; press <= SETTINGS.maxRestores; press++) {
+        await pressAndRestore();
+      }
+      purifier.report({ plasmawave: Plasmawave.On });
+
+      hold.turnOff();
+      hold.turnOn();
+      await pressAndRestore();
+
+      expect(purifier.wants).toHaveLength(SETTINGS.maxRestores + 1);
+    });
+  });
+
+  describe('edges', () => {
+    it('should keep the first settings when turned on twice', () => {
+      hold.turnOn();
+      purifier.state!.plasmawave = Plasmawave.Off;
+      hold.turnOn();
+
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should keep the first report after a restart that had nothing kept yet', () => {
+      create({});
+      expect(hold.isOn()).toBe(true);
+
+      purifier.report({});
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should do nothing more when turned off while putting settings back', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      hold.turnOff();
+      purifier.settle({});
+      await quiet();
+
+      expect(purifier.wants).toHaveLength(1);
+      expect(store.state).toBeUndefined();
+    });
+
+    it('should cancel a waiting restore when stopped', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      hold.stop();
+      await quiet();
+
+      expect(purifier.wants).toEqual([]);
+      expect(hold.isOn()).toBe(true);
+    });
+
+    it('should not start another restore from reports that arrive during one', async () => {
+      hold.turnOn();
+      purifier.report({ power: Power.Off, plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.report({ power: Power.On });
+      await quiet();
+
+      expect(purifier.wants).toHaveLength(1);
+    });
+
+    it('should put back a press made during a restore next', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.report({ mode: Mode.Manual });
+      purifier.settle();
+      await quiet();
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }, { mode: Mode.Auto }]);
+    });
+
+    it('should keep what was asked for during a restore', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      hold.asked();
+      purifier.settle({ mode: Mode.Manual, airflow: Airflow.High });
+      await quiet();
+
+      expect(store.state).toEqual({ held: { ...MANUAL, plasmawave: Plasmawave.Off } });
+      expect(purifier.wants).toHaveLength(1);
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it('should keep the settings when a restore lands on the second try', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.settle({});
+      await quiet();
+      purifier.settle();
+
+      expect(purifier.wants).toHaveLength(2);
+      expect(store.state).toEqual({ held: AUTO });
+      expect(log.warn).not.toHaveBeenCalled();
+    });
+
+    it('should put the change back once the purifier can be reached again', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      const unreachable = purifier.state;
+      purifier.state = undefined;
+      await quiet();
+      expect(purifier.wants).toEqual([]);
+
+      purifier.state = unreachable;
+      hold.reported();
+      await quiet();
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
+    });
+
+    it('should ignore a settle it did not cause', () => {
+      hold.turnOn();
+      purifier.state!.plasmawave = Plasmawave.Off;
+      hold.settled();
+
+      expect(store.state).toEqual({ held: AUTO });
+    });
+  });
+});
+
+describe('drift', () => {
+  const OFF: HeldSettings = { ...AUTO, power: Power.Off, plasmawave: Plasmawave.Off };
+
+  it.each<[string, HeldSettings, HeldSettings, HeldSettings]>([
+    ['nothing changed', AUTO, AUTO, {}],
+    ['auto picks its speed', AUTO, { ...AUTO, airflow: Airflow.Turbo }, {}],
+    ['auto to manual', AUTO, MANUAL, { mode: Mode.Auto }],
+    ['manual speed', MANUAL, { ...MANUAL, airflow: Airflow.Sleep }, { airflow: Airflow.High }],
+    ['manual to auto', MANUAL, AUTO, { mode: Mode.Manual, airflow: Airflow.High }],
+    ['plasmawave', AUTO, { ...AUTO, plasmawave: Plasmawave.Off }, { plasmawave: Plasmawave.On }],
+    ['turned off in auto', AUTO, OFF, { power: Power.On, mode: Mode.Auto, plasmawave: Plasmawave.On }],
+    ['turned off in manual', MANUAL, { ...MANUAL, power: Power.Off }, MANUAL],
+    ['kept off', OFF, OFF, {}],
+    ['turned on', OFF, MANUAL, { power: Power.Off }],
+    ['a purifier without plasmawave', { power: Power.On, mode: Mode.Auto }, { ...AUTO, plasmawave: Plasmawave.Off }, {}],
+    ['nothing kept', {}, AUTO, {}],
+  ])('%s', (_, held, current, expected) => {
+    expect(drift(held, current)).toEqual(expected);
   });
 });

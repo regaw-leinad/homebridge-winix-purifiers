@@ -304,6 +304,156 @@ describe('features from what the purifier reports', () => {
       const second = await start(C545, { accessory: first.accessory });
       expect(lock(second.accessory).value).toBe(true);
     });
+
+    const A_WHILE_MS = 120_000;
+    const locked = async (attributes: Record<string, string> = C545) => {
+      const s = await start(attributes);
+      await s.hapWrite(lock(s.accessory), true);
+      return s;
+    };
+    /** Someone changes settings on the purifier, and the next poll sees it. */
+    const press = async (attributes: Record<string, string>) => {
+      Object.assign(winix.attributes, attributes);
+      await vi.advanceTimersByTimeAsync(POLL_MS + A_WHILE_MS);
+    };
+    const lockWarnings = (logger: { warn: ReturnType<typeof vi.fn> }) => logger.warn.mock.calls
+      .map(call => call.join(' '))
+      .filter(line => line.includes('virtual child lock'));
+
+    it('saves the settings it keeps', async () => {
+      const { accessory, saveAccessory } = await locked();
+
+      expect(accessory.context.hold).toEqual({ held: { power: '1', mode: '01', airflow: '01', plasmawave: '1' } });
+      expect(saveAccessory).toHaveBeenCalled();
+    });
+
+    it('leaves the fan speed to the purifier in auto', async () => {
+      await locked();
+      await press({ A04: '05' });
+
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('puts the fan speed back in manual', async () => {
+      await locked({ ...C545, A03: '02', A04: '03' });
+      await press({ A04: '01' });
+
+      expect(winix.controlRequests()).toEqual(['A04:03']);
+    });
+
+    it('turns a purifier that was turned off back on as it was', async () => {
+      await locked();
+      await press({ A02: '0', A07: '0' });
+
+      expect(winix.controlRequests()[0]).toBe('A02:1');
+      expect(winix.attributes).toEqual(C545);
+    });
+
+    it('keeps settings changed together with turning it on', async () => {
+      const { accessory, hapWrite } = await start(C545);
+      const plasmawave = tile(accessory, 'plasmawave')!.getCharacteristic(On);
+
+      await Promise.all([hapWrite(plasmawave, false), hapWrite(lock(accessory), true)]);
+      await vi.advanceTimersByTimeAsync(A_WHILE_MS);
+      expect(winix.controlRequests()).toEqual(['A07:0']);
+
+      await press({ A07: '1' });
+      expect(winix.controlRequests()).toEqual(['A07:0', 'A07:0']);
+    });
+
+    it('sends a command again when Winix accepts it and the purifier does not act', async () => {
+      const { logger } = await locked();
+      winix.dropControl.A03 = 1;
+      await press({ A03: '02', A07: '0' });
+
+      expect(winix.controlRequests().sort()).toEqual(['A03:01', 'A03:01', 'A07:1']);
+      expect(winix.attributes).toEqual(C545);
+      expect(lockWarnings(logger)).toEqual([]);
+    });
+
+    it('tries the put-back again when the first one fails, and it lands', async () => {
+      const { logger } = await locked();
+      winix.dropControl.A07 = 3;
+      await press({ A07: '0' });
+
+      expect(winix.controlRequests()).toEqual(['A07:1', 'A07:1', 'A07:1', 'A07:1']);
+      expect(winix.attributes).toEqual(C545);
+      expect(lockWarnings(logger)).toEqual([]);
+
+      await press({ A02: '0' });
+      expect(winix.attributes).toEqual(C545);
+    });
+
+    it('tries a setting the purifier will not take twice, then keeps what it reports', async () => {
+      const { accessory, logger } = await locked();
+      winix.dropControl.A07 = 1000;
+      await press({ A07: '0' });
+
+      expect(winix.controlRequests()).toEqual(Array(6).fill('A07:1'));
+      expect(lockWarnings(logger)).toEqual([
+        expect.stringContaining('virtual child lock could not put back plasmawave, keeping what the purifier reports'),
+      ]);
+      expect(lock(accessory).value).toBe(true);
+      expect(accessory.context.hold.held.plasmawave).toBe('0');
+
+      winix.dropControl = {};
+      await press({ A07: '1' });
+      expect(winix.controlRequests().at(-1)).toBe('A07:0');
+    });
+
+    it('carries on after Winix refuses the command', async () => {
+      const { accessory } = await locked();
+      winix.failControl.A07 = 503;
+      await press({ A07: '0' });
+      expect(winix.attributes.A07).toBe('0');
+      expect(lock(accessory).value).toBe(true);
+
+      winix.failControl = {};
+      await press({ A03: '02' });
+      expect(winix.attributes.A03).toBe('01');
+    });
+
+    it('waits for a purifier that cannot be reached, then puts the change back', async () => {
+      await locked();
+      winix.failStatus = 503;
+      await press({ A07: '0' });
+      expect(winix.controlRequests()).toEqual([]);
+
+      winix.failStatus = 0;
+      await vi.advanceTimersByTimeAsync(POLL_MS + A_WHILE_MS);
+      expect(winix.controlRequests()).toEqual(['A07:1']);
+    });
+
+    it('puts back a change made while Homebridge was down', async () => {
+      const first = await locked();
+      first.handler.stop();
+
+      await start({ ...C545, A07: '0' }, { accessory: first.accessory });
+      await vi.advanceTimersByTimeAsync(A_WHILE_MS);
+
+      expect(winix.controlRequests()).toEqual(['A07:1']);
+    });
+
+    it('stays off after a restart once turned off', async () => {
+      const first = await locked();
+      await first.hapWrite(lock(first.accessory), false);
+      expect(first.accessory.context.hold).toBeUndefined();
+      first.handler.stop();
+
+      const second = await start({ ...C545, A07: '0' }, { accessory: first.accessory });
+      await vi.advanceTimersByTimeAsync(A_WHILE_MS);
+
+      expect(lock(second.accessory).value).toBe(false);
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('sends nothing more once turned off', async () => {
+      const { accessory, hapWrite } = await locked();
+      await hapWrite(lock(accessory), false);
+      await press({ A02: '0' });
+
+      expect(winix.controlRequests()).toEqual([]);
+    });
   });
 
   describe('PM10', () => {
