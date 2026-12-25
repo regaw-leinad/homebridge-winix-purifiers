@@ -109,6 +109,13 @@ export const getSchemaDeviceOverrides = (deviceCount: number): PluginFormSchema 
               placeholder: 'Child Lock',
               required: false,
             },
+            nameVirtualChildLock: {
+              type: 'string',
+              title: 'Virtual Child Lock Switch Name',
+              description: 'The display name of the Virtual Child Lock switch',
+              placeholder: 'Virtual Child Lock',
+              required: false,
+            },
             namePollutionLamp: {
               type: 'string',
               title: 'Pollution Lamp Switch Name',
@@ -144,6 +151,7 @@ export const getSchemaDeviceOverrides = (deviceCount: number): PluginFormSchema 
           'deviceOverrides[].nameSleepSwitch',
           'deviceOverrides[].nameDisplayLight',
           'deviceOverrides[].nameChildLock',
+          'deviceOverrides[].nameVirtualChildLock',
           'deviceOverrides[].namePollutionLamp',
           'deviceOverrides[].nameUV',
         ],

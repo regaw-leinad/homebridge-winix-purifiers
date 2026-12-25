@@ -49,6 +49,12 @@
         "type": "boolean",
         "default": false
       },
+      "exposeVirtualChildLock": {
+        "title": "Virtual Child Lock Switch",
+        "description": "For purifiers without a child lock. While the switch is on, a change made with the purifier's buttons or the Winix app is put back a few seconds later. It does not stop the press, and it can't put back the Wi-Fi button",
+        "type": "boolean",
+        "default": false
+      },
       "exposePollutionLamp": {
         "title": "Pollution Lamp Switch",
         "description": "Expose the air quality indicator light as a switch, on purifiers that support it",
@@ -205,6 +211,13 @@
               "placeholder": "Child Lock",
               "required": false
             },
+            "nameVirtualChildLock": {
+              "type": "string",
+              "title": "Virtual Child Lock Switch Name",
+              "description": "The display name of the Virtual Child Lock switch",
+              "placeholder": "Virtual Child Lock",
+              "required": false
+            },
             "namePollutionLamp": {
               "type": "string",
               "title": "Pollution Lamp Switch Name",
@@ -240,6 +253,7 @@
         "exposeSleepSwitch",
         "exposeDisplayLight",
         "exposeChildLock",
+        "exposeVirtualChildLock",
         "exposePollutionLamp",
         "exposeUV",
         "filterReplacementIndicatorPercentage",

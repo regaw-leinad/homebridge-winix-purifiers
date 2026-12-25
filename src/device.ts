@@ -4,6 +4,7 @@ import {
 import {
   Control, ControlListener, ControlLoop, Controls, ControlSettings, DEFAULT_CONTROL_SETTINGS, Purifier,
 } from './control/control-loop';
+import { HeldPurifier, Hold, NO_HOLD } from './control/settings-hold';
 import { DeviceLogger } from './logger';
 import { retryAfterBlip } from './retry';
 
@@ -18,24 +19,40 @@ export interface DeviceState extends DeviceStatus {
 
 export const COMMAND_RETRY_DELAY_MS = 1000;
 
+export type DeviceListener = Pick<ControlListener, 'changed' | 'check'>;
+
+export type HoldFactory = (purifier: HeldPurifier) => Hold;
+
 export class Device implements Purifier {
 
   private state: DeviceState;
   private hasReceivedData = false;
+  private hasReceivedSettings = false;
   private reachable = true;
   private readonly knownAttributes: Set<string>;
   private readonly controls: ControlLoop;
+  readonly hold: Hold;
 
   constructor(
     private readonly deviceId: string,
     private readonly log: DeviceLogger,
     private readonly client: WinixClient,
-    listener: ControlListener,
+    listener: DeviceListener,
     savedAttributes: string[] = [],
     settings: ControlSettings = DEFAULT_CONTROL_SETTINGS,
+    createHold: HoldFactory = () => NO_HOLD,
   ) {
     this.knownAttributes = new Set(savedAttributes);
-    this.controls = new ControlLoop(this, listener, log, settings);
+    this.controls = new ControlLoop(this, {
+      changed: () => listener.changed(),
+      check: () => listener.check(),
+      settled: refused => this.hold.settled(refused),
+    }, log, settings);
+    this.hold = createHold({
+      current: () => this.isReachable() && this.hasReceivedSettings ? this.state : undefined,
+      busy: () => this.controls.busy(),
+      want: changes => this.controls.want(changes),
+    });
     this.state = {
       power: Power.Off,
       mode: Mode.Auto,
@@ -74,8 +91,11 @@ export class Device implements Purifier {
     Object.assign(this.state, status, { attributes });
     Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
     this.hasReceivedData = true;
+    // Sensor readings can arrive before the first full status.
+    this.hasReceivedSettings ||= status.power !== undefined;
     this.reachable = true;
     this.controls.reported(Object.keys(status));
+    this.hold.reported();
   }
 
   setReachable(reachable: boolean): void {
@@ -84,6 +104,7 @@ export class Device implements Purifier {
 
   stop(): void {
     this.controls.stop();
+    this.hold.stop();
   }
 
   // Getters return what was asked for until the purifier reports it or the ask is given up on.
@@ -124,42 +145,47 @@ export class Device implements Purifier {
 
   setPower(value: Power): void {
     this.log.debug('device:setPower()', value);
-    this.controls.want({ power: value }, value === Power.Off ? ['mode', 'airflow', 'plasmawave'] : []);
+    this.ask({ power: value }, value === Power.Off ? ['mode', 'airflow', 'plasmawave'] : []);
   }
 
   setMode(value: Mode): void {
     this.log.debug('device:setMode()', value);
-    this.controls.want({ power: Power.On, mode: value }, value === Mode.Auto ? ['airflow'] : []);
+    this.ask({ power: Power.On, mode: value }, value === Mode.Auto ? ['airflow'] : []);
   }
 
   setAirflow(value: Airflow): void {
     this.log.debug('device:setAirflow()', value);
-    this.controls.want({ power: Power.On, mode: Mode.Manual, airflow: value });
+    this.ask({ power: Power.On, mode: Mode.Manual, airflow: value });
   }
 
   setPlasmawave(value: Plasmawave): void {
     this.log.debug('device:setPlasmawave()', value);
-    this.controls.want({ power: Power.On, plasmawave: value });
+    this.ask({ power: Power.On, plasmawave: value });
   }
 
   setChildLock(value: ChildLock): void {
     this.log.debug('device:setChildLock()', value);
-    this.controls.want({ childLock: value });
+    this.ask({ childLock: value });
   }
 
   setPollutionLamp(value: PollutionLamp): void {
     this.log.debug('device:setPollutionLamp()', value);
-    this.controls.want({ pollutionLamp: value });
+    this.ask({ pollutionLamp: value });
   }
 
   setUV(value: UV): void {
     this.log.debug('device:setUV()', value);
-    this.controls.want({ uv: value });
+    this.ask({ uv: value });
   }
 
   setBrightness(value: Brightness): void {
     this.log.debug('device:setBrightness()', value);
-    this.controls.want({ brightness: value });
+    this.ask({ brightness: value });
+  }
+
+  private ask(changes: Partial<Controls>, drop: Control[] = []): void {
+    this.hold.asked(changes);
+    this.controls.want(changes, drop);
   }
 
   // Purifier, for the control loop

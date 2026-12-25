@@ -8,6 +8,7 @@ import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
+import { SettingsHold } from './control/settings-hold';
 import { debounce } from './debounce';
 import { StatusSource } from './status/status-source';
 
@@ -40,6 +41,7 @@ export class WinixPurifierAccessory {
   private uv?: Service;
   private autoSwitch?: Service;
   private sleepSwitch?: Service;
+  private virtualChildLock?: Service;
 
   private pendingDisplayLight: { on?: boolean; brightness?: number } = {};
   private lastDisplayBrightness = Brightness.High;
@@ -61,7 +63,13 @@ export class WinixPurifierAccessory {
     this.device = new Device(deviceId, this.log, this.platform.client, {
       changed: () => this.sendHomekitUpdate(),
       check: () => this.source.refresh(deviceId),
-    }, accessory.context.attributes);
+    }, accessory.context.attributes, undefined, purifier => new SettingsHold(purifier, {
+      load: () => accessory.context.hold,
+      save: hold => {
+        accessory.context.hold = hold;
+        this.platform.saveAccessory(accessory);
+      },
+    }, this.log));
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
@@ -209,6 +217,20 @@ export class WinixPurifierAccessory {
         .onGet(this.getChildLock.bind(this))
         .onSet(this.setChildLock.bind(this)),
     );
+
+    // Only where the purifier has no child lock of its own: that one stops the press.
+    this.virtualChildLock = this.syncService(
+      !!config.exposeVirtualChildLock && attributesKnown && !this.device.has(Attribute.ChildLock),
+      this.ServiceType.Switch, 'switch-virtual-child-lock', override?.nameVirtualChildLock ?? 'Virtual Child Lock',
+      service => characteristics.get(service, this.Characteristic.On)
+        .onGet(this.getVirtualChildLock.bind(this))
+        .onSet(this.setVirtualChildLock.bind(this)),
+    );
+    // Without its switch there would be no way to turn it off.
+    const mayGetSwitchLater = !!config.exposeVirtualChildLock && !attributesKnown;
+    if (!this.virtualChildLock && !mayGetSwitchLater && this.device.hold.isOn()) {
+      this.device.hold.turnOff();
+    }
 
     this.pollutionLamp = this.syncService(
       !!config.exposePollutionLamp && this.device.has(Attribute.PollutionLamp),
@@ -423,6 +445,19 @@ export class WinixPurifierAccessory {
     this.device.setChildLock(childLock);
   }
 
+  getVirtualChildLock(): CharacteristicValue {
+    return this.device.hold.isOn();
+  }
+
+  async setVirtualChildLock(state: CharacteristicValue): Promise<void> {
+    this.log.debug(`accessory:setVirtualChildLock(${state})`);
+    if (state) {
+      this.device.hold.turnOn();
+      return;
+    }
+    this.device.hold.turnOff();
+  }
+
   getDisplayLightOn(): CharacteristicValue {
     this.ensureReachable();
     return this.isDisplayLightOn(this.device.getState());
@@ -603,6 +638,10 @@ export class WinixPurifierAccessory {
       if (pm10 !== undefined) {
         this.airQuality.updateCharacteristic(this.Characteristic.PM10Density, pm10);
       }
+    }
+
+    if (this.virtualChildLock !== undefined) {
+      this.virtualChildLock.updateCharacteristic(this.Characteristic.On, this.device.hold.isOn());
     }
 
     if (this.pollutionLamp !== undefined) {

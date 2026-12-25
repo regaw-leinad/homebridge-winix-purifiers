@@ -43,7 +43,7 @@ class FakePurifier implements Purifier {
 describe('ControlLoop', () => {
   let purifier: FakePurifier;
   let loop: ControlLoop;
-  const listener = { changed: vi.fn(), check: vi.fn() };
+  const listener = { changed: vi.fn(), check: vi.fn(), settled: vi.fn() };
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
   beforeEach(() => {
@@ -58,6 +58,69 @@ describe('ControlLoop', () => {
   });
 
   const settle = () => vi.advanceTimersByTimeAsync(60 * 1000);
+
+  describe('when it is done', () => {
+    it('should be busy from the ask until the purifier matches, then say it has settled', async () => {
+      expect(loop.busy()).toBe(false);
+
+      loop.want({ airflow: Airflow.High });
+      expect(loop.busy()).toBe(true);
+      await vi.advanceTimersByTimeAsync(SETTINGS.startDelayMs);
+      expect(loop.busy()).toBe(true);
+      expect(listener.settled).not.toHaveBeenCalled();
+
+      await settle();
+      expect(loop.busy()).toBe(false);
+      expect(listener.settled).toHaveBeenCalledTimes(1);
+    });
+
+    it('should settle with nothing refused when the purifier took everything', async () => {
+      loop.want({ mode: Mode.Manual, airflow: Airflow.High });
+      await settle();
+
+      expect(listener.settled).toHaveBeenCalledTimes(1);
+      expect(listener.settled).toHaveBeenCalledWith([]);
+    });
+
+    it('should say which controls the purifier kept its own value for', async () => {
+      purifier.behavior = 'drops';
+      listener.check.mockImplementation(() => setTimeout(() => purifier.report({ airflow: Airflow.Low }), 100));
+      loop.want({ airflow: Airflow.High, plasmawave: Plasmawave.Off });
+      await vi.advanceTimersByTimeAsync(SETTINGS.startDelayMs);
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await settle();
+      listener.check.mockReset();
+
+      expect(purifier.sends.filter(send => send === 'airflow=03')).toHaveLength(SETTINGS.maxAttempts);
+      expect(listener.settled).toHaveBeenCalledTimes(1);
+      expect(listener.settled).toHaveBeenCalledWith(['airflow']);
+    });
+
+    it('should settle with nothing refused when a command fails', async () => {
+      purifier.behavior = 'fails';
+      loop.want({ airflow: Airflow.High });
+      await settle();
+
+      expect(listener.settled).toHaveBeenCalledWith([]);
+    });
+
+    it('should not settle once it is stopped', async () => {
+      purifier.behavior = 'silent';
+      loop.want({ airflow: Airflow.High });
+      await vi.advanceTimersByTimeAsync(SETTINGS.startDelayMs);
+      loop.stop();
+      await settle();
+
+      expect(listener.settled).not.toHaveBeenCalled();
+    });
+
+    it('should not be busy after it is stopped before sending', () => {
+      loop.want({ airflow: Airflow.High });
+      loop.stop();
+
+      expect(loop.busy()).toBe(false);
+    });
+  });
 
   describe('what it shows', () => {
     it('should hold what was asked for until the purifier reports it', async () => {

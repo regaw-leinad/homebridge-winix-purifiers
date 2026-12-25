@@ -24,6 +24,8 @@ export class FakeWinix {
   attributes: Record<string, string> = { A02: '1', A03: '02', A04: '01', A07: '0', A21: '100', S07: '1', S14: '100' };
   latencyMs = 0;
   failControl: Record<string, number> = {};
+  /** How many more commands per attribute Winix accepts but the purifier does not apply. */
+  dropControl: Record<string, number> = {};
   failStatus = 0;
   requests: string[] = [];
 
@@ -49,7 +51,11 @@ export class FakeWinix {
     if (this.failControl[attribute]) {
       this.fail(config, this.failControl[attribute]);
     }
-    this.attributes[attribute] = value;
+    if (this.dropControl[attribute] > 0) {
+      this.dropControl[attribute]--;
+    } else {
+      this.attributes[attribute] = value;
+    }
     return this.ok(config, { headers: SUCCESS, body: {} });
   };
 
