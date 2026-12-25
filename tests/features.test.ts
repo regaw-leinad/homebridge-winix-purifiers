@@ -262,6 +262,35 @@ describe('features from what the purifier reports', () => {
       expect(tile(accessory, 'virtualChildLock')!.getCharacteristic(hap.Characteristic.Name).value).toBe('Ellie Proof');
     });
 
+    // What a C545 in auto reported with its light sensor covered, then uncovered.
+    it('leaves a purifier alone that goes to sleep in the dark and wakes up', async () => {
+      const { accessory, hapWrite } = await start(C545);
+      await hapWrite(lock(accessory), true);
+
+      winix.attributes.A04 = '06';
+      winix.attributes.A07 = '0';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+      expect(winix.controlRequests()).toEqual([]);
+
+      winix.attributes.A04 = '01';
+      winix.attributes.A07 = '1';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('puts back a mode press on a sleeping purifier', async () => {
+      const { accessory, hapWrite } = await start(C545);
+      await hapWrite(lock(accessory), true);
+
+      winix.attributes.A04 = '06';
+      winix.attributes.A07 = '0';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+      winix.attributes.A03 = '02';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+
+      expect(winix.controlRequests()).toEqual(['A03:01']);
+    });
+
     it('puts back a change made on the purifier', async () => {
       const { accessory, hapWrite } = await start(C545);
       expect(lock(accessory).value).toBe(false);

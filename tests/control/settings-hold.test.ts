@@ -370,11 +370,20 @@ describe('SettingsHold', () => {
     });
 
     it('should keep what the command changed on its own', async () => {
+      purifier.ask({ power: Power.Off });
+      purifier.settle({ power: Power.Off, plasmawave: Plasmawave.Off });
+      await quiet();
+
+      expect(store.state).toEqual({ held: OFF });
+      expect(purifier.wants).toEqual([]);
+    });
+
+    it('should keep PlasmaWave as it was when asked to sleep', async () => {
       purifier.ask({ mode: Mode.Manual, airflow: Airflow.Sleep });
       purifier.settle({ mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off });
       await quiet();
 
-      expect(store.state).toEqual({ held: { ...AUTO, mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off } });
+      expect(store.state).toEqual({ held: { ...AUTO, mode: Mode.Manual, airflow: Airflow.Sleep } });
       expect(purifier.wants).toEqual([]);
     });
 
@@ -448,6 +457,66 @@ describe('SettingsHold', () => {
       await quiet();
 
       expect(store.state).toBeUndefined();
+    });
+  });
+
+  describe('a purifier at sleep speed', () => {
+    const ASLEEP = { airflow: Airflow.Sleep, plasmawave: Plasmawave.Off };
+    const AWAKE = { airflow: Airflow.Low, plasmawave: Plasmawave.On };
+
+    it('should be left alone when auto drops to it in the dark', async () => {
+      hold.turnOn();
+      purifier.report(ASLEEP);
+      await quiet();
+
+      expect(purifier.wants).toEqual([]);
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should be left alone when it wakes up', async () => {
+      hold.turnOn();
+      purifier.report(ASLEEP);
+      await quiet();
+      purifier.report(AWAKE);
+      await quiet();
+
+      expect(purifier.wants).toEqual([]);
+    });
+
+    it('should get PlasmaWave put back if it is still off once awake', async () => {
+      hold.turnOn();
+      purifier.report(ASLEEP);
+      await quiet();
+      purifier.report({ airflow: Airflow.Low });
+      await quiet();
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
+    });
+
+    it('should get a mode press put back', async () => {
+      hold.turnOn();
+      purifier.report(ASLEEP);
+      await quiet();
+      purifier.report({ mode: Mode.Manual });
+      await quiet();
+
+      expect(purifier.wants).toEqual([{ mode: Mode.Auto }]);
+    });
+
+    it('should take PlasmaWave once awake when the hold was turned on while asleep', async () => {
+      const asleep = { power: Power.On, mode: Mode.Auto, airflow: Airflow.Sleep };
+      purifier.state = { ...asleep, plasmawave: Plasmawave.Off };
+      hold.turnOn();
+      expect(store.state).toEqual({ held: asleep });
+
+      purifier.report(AWAKE);
+      await quiet();
+      expect(store.state).toEqual({ held: { ...asleep, plasmawave: Plasmawave.On } });
+      expect(purifier.wants).toEqual([]);
+
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
     });
   });
 
@@ -598,6 +667,13 @@ describe('drift', () => {
     ['turned off in manual', MANUAL, { ...MANUAL, power: Power.Off }, MANUAL],
     ['kept off', OFF, OFF, {}],
     ['turned on', OFF, MANUAL, { power: Power.Off }],
+    ['auto at sleep speed', AUTO, { ...AUTO, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off }, {}],
+    [
+      'sleep pressed in auto',
+      AUTO,
+      { ...AUTO, mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off },
+      { mode: Mode.Auto },
+    ],
     ['a purifier without plasmawave', { power: Power.On, mode: Mode.Auto }, { ...AUTO, plasmawave: Plasmawave.Off }, {}],
     ['nothing kept', {}, AUTO, {}],
   ])('%s', (_, held, current, expected) => {

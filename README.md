@@ -59,7 +59,7 @@ For a purifier that has no child lock and whose buttons get pressed by small han
 - Changes from the Home app, scenes and automations still work, and become the settings that are kept.
 - It does not stop the press. The purifier changes, then changes back.
 - Changes from the Winix app are put back too. They look the same as a button press.
-- In Auto, the purifier still picks its own fan speed.
+- In Auto, the purifier still picks its own fan speed. When it drops to Sleep speed in a dark room and turns PlasmaWave off, that is left alone too.
 - It can't put back the Wi-Fi button. A purifier taken off Wi-Fi shows as No Response until someone presses that button again.
 
 </details>

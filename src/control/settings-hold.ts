@@ -1,4 +1,4 @@
-import { Mode, Power } from 'winix-api';
+import { Airflow, Mode, Power } from 'winix-api';
 import { DeviceLogger } from '../logger';
 import { Controls } from './control-loop';
 
@@ -162,7 +162,7 @@ export class SettingsHold implements Hold {
   /** Starts the quiet time if there is something to do once the purifier has been still. */
   private wait(): void {
     const current = this.purifier.current();
-    if (!current || !(this.reading || this.hasDrift())) {
+    if (!current || !(this.reading || this.hasDrift() || !isEmpty(this.missing(current)))) {
       this.stop();
       return;
     }
@@ -180,6 +180,7 @@ export class SettingsHold implements Hold {
     if (this.purifier.busy() || (this.reading && !this.read())) {
       return;
     }
+    this.complete();
     this.restore();
   }
 
@@ -188,13 +189,34 @@ export class SettingsHold implements Hold {
     if (!this.state || !current) {
       return false;
     }
-    this.state = { held: { ...pick(current), ...this.asks } };
+    const held = this.state.held ?? {};
+    const kept = Object.fromEntries(Object.entries(held).filter(([control]) => decides(current).includes(control)));
+    this.state = { held: { ...kept, ...own(current), ...this.asks } };
     this.asks = {};
     this.reading = false;
     this.refusals.clear();
     this.store.save(this.state);
     this.log.debug('hold:read', JSON.stringify(this.state.held));
     return true;
+  }
+
+  private missing(current: HeldSettings): HeldSettings {
+    const held = this.state?.held;
+    if (!held) {
+      return {};
+    }
+    return Object.fromEntries(Object.entries(own(current)).filter(([control]) => !(control in held)));
+  }
+
+  /** Takes what the purifier was deciding for itself when the settings were read. */
+  private complete(): void {
+    const current = this.purifier.current();
+    const missing = current ? this.missing(current) : {};
+    if (isEmpty(missing) || !this.state?.held) {
+      return;
+    }
+    this.state = { held: { ...this.state.held, ...missing } };
+    this.store.save(this.state);
   }
 
   private restore(): void {
@@ -273,9 +295,21 @@ export function drift(held: HeldSettings, current: HeldSettings): HeldSettings {
     // An off purifier reports its mode and PlasmaWave as something else. They are checked again once it is on.
     return wanted;
   }
+  const own = decides(current);
   return Object.fromEntries(
-    Object.entries(wanted).filter(([control, value]) => current[control as HeldControl] !== value),
+    Object.entries(wanted).filter(([control, value]) => !own.includes(control) && current[control as HeldControl] !== value),
   );
+}
+
+/** What the purifier is deciding for itself right now. */
+function decides(current: HeldSettings): string[] {
+  // At sleep speed the purifier turns PlasmaWave off, and back on when it speeds up.
+  return current.airflow === Airflow.Sleep ? ['plasmawave'] : [];
+}
+
+function own(current: HeldSettings): HeldSettings {
+  const settings = pick(current);
+  return Object.fromEntries(Object.entries(settings).filter(([control]) => !decides(current).includes(control)));
 }
 
 function pick(settings: Partial<Controls>): HeldSettings {
