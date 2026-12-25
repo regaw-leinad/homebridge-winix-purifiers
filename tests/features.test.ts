@@ -401,16 +401,18 @@ describe('features from what the purifier reports', () => {
       expect(winix.controlRequests().at(-1)).toBe('A07:0');
     });
 
-    it('carries on after Winix refuses the command', async () => {
-      const { accessory } = await locked();
+    it('still puts the change back once Winix stops refusing the command', async () => {
+      const { accessory, logger } = await locked();
       winix.failControl.A07 = 503;
       await press({ A07: '0' });
       expect(winix.attributes.A07).toBe('0');
       expect(lock(accessory).value).toBe(true);
+      expect(accessory.context.hold.held.plasmawave).toBe('1');
+      expect(lockWarnings(logger).filter(line => line.includes('could not put back'))).toEqual([]);
 
       winix.failControl = {};
-      await press({ A03: '02' });
-      expect(winix.attributes.A03).toBe('01');
+      await vi.advanceTimersByTimeAsync(POLL_MS + A_WHILE_MS);
+      expect(winix.attributes).toEqual(C545);
     });
 
     it('waits for a purifier that cannot be reached, then puts the change back', async () => {
@@ -445,6 +447,39 @@ describe('features from what the purifier reports', () => {
 
       expect(lock(second.accessory).value).toBe(false);
       expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('turns itself off when its switch is taken out of the config', async () => {
+      const first = await locked();
+      first.handler.stop();
+
+      const second = await start(C545, { accessory: first.accessory, config: TILES_BEFORE_DETECTION });
+      expect(tile(second.accessory, 'virtualChildLock')).toBeUndefined();
+      expect(second.accessory.context.hold).toBeUndefined();
+
+      await press({ A02: '0' });
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('turns itself off on a purifier found to have a child lock of its own', async () => {
+      const accessory = newAccessory();
+      accessory.context = { hold: { held: { power: '1', mode: '01', plasmawave: '1' } } } as never;
+
+      await start(C710, { modelId: 'C710_US', modelName: 'C710', accessory });
+      expect(accessory.context.hold).toBeUndefined();
+
+      await press({ A07: '0' });
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('stays on through a restart where the purifier has not yet said what it has', async () => {
+      const accessory = newAccessory();
+      const hold = { held: { power: '1', mode: '01', plasmawave: '1' } };
+      accessory.context = { hold } as never;
+      winix.failStatus = 503;
+
+      await start(C545, { accessory });
+      expect(accessory.context.hold).toEqual(hold);
     });
 
     it('sends nothing more once turned off', async () => {

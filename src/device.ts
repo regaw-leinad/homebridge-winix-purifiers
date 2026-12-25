@@ -4,7 +4,7 @@ import {
 import {
   Control, ControlListener, ControlLoop, Controls, ControlSettings, DEFAULT_CONTROL_SETTINGS, Purifier,
 } from './control/control-loop';
-import { DEFAULT_HOLD_SETTINGS, HeldSettings, HoldSettings, HoldStore, SettingsHold } from './control/settings-hold';
+import { HeldPurifier, Hold, NO_HOLD } from './control/settings-hold';
 import { DeviceLogger } from './logger';
 import { retryAfterBlip } from './retry';
 
@@ -21,16 +21,17 @@ export const COMMAND_RETRY_DELAY_MS = 1000;
 
 export type DeviceListener = Pick<ControlListener, 'changed' | 'check'>;
 
-const NO_HOLD_STORE: HoldStore = { load: () => undefined, save: () => undefined };
+export type HoldFactory = (purifier: HeldPurifier) => Hold;
 
 export class Device implements Purifier {
 
   private state: DeviceState;
   private hasReceivedData = false;
+  private hasReceivedSettings = false;
   private reachable = true;
   private readonly knownAttributes: Set<string>;
   private readonly controls: ControlLoop;
-  readonly hold: SettingsHold;
+  readonly hold: Hold;
 
   constructor(
     private readonly deviceId: string,
@@ -39,20 +40,19 @@ export class Device implements Purifier {
     listener: DeviceListener,
     savedAttributes: string[] = [],
     settings: ControlSettings = DEFAULT_CONTROL_SETTINGS,
-    holdStore: HoldStore = NO_HOLD_STORE,
-    holdSettings: HoldSettings = DEFAULT_HOLD_SETTINGS,
+    createHold: HoldFactory = () => NO_HOLD,
   ) {
     this.knownAttributes = new Set(savedAttributes);
     this.controls = new ControlLoop(this, {
       changed: () => listener.changed(),
       check: () => listener.check(),
-      settled: () => this.hold.settled(),
+      settled: refused => this.hold.settled(refused),
     }, log, settings);
-    this.hold = new SettingsHold({
-      current: () => this.isReachable() ? this.state : undefined,
+    this.hold = createHold({
+      current: () => this.isReachable() && this.hasReceivedSettings ? this.state : undefined,
       busy: () => this.controls.busy(),
-      want: (changes: HeldSettings) => this.controls.want(changes),
-    }, holdStore, log, holdSettings);
+      want: changes => this.controls.want(changes),
+    });
     this.state = {
       power: Power.Off,
       mode: Mode.Auto,
@@ -91,6 +91,8 @@ export class Device implements Purifier {
     Object.assign(this.state, status, { attributes });
     Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
     this.hasReceivedData = true;
+    // Sensor readings can arrive before the first full status.
+    this.hasReceivedSettings ||= status.power !== undefined;
     this.reachable = true;
     this.controls.reported(Object.keys(status));
     this.hold.reported();
@@ -182,7 +184,7 @@ export class Device implements Purifier {
   }
 
   private ask(changes: Partial<Controls>, drop: Control[] = []): void {
-    this.hold.asked();
+    this.hold.asked(changes);
     this.controls.want(changes, drop);
   }
 

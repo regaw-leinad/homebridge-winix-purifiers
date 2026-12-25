@@ -2,10 +2,26 @@ import { Mode, Power } from 'winix-api';
 import { DeviceLogger } from '../logger';
 import { Controls } from './control-loop';
 
-export type HeldSettings = Partial<Pick<Controls, 'power' | 'mode' | 'airflow' | 'plasmawave'>>;
+const HELD = ['power', 'mode', 'airflow', 'plasmawave'] as const;
+type HeldControl = typeof HELD[number];
+
+export type HeldSettings = Partial<Pick<Controls, HeldControl>>;
+
+export interface Hold {
+  isOn(): boolean;
+  turnOn(): void;
+  turnOff(): void;
+  stop(): void;
+  /** Call when anything but the hold asks the purifier to change. */
+  asked(changes: Partial<Controls>): void;
+  /** Call for every report, after applying it. */
+  reported(): void;
+  /** Call when everything asked of the purifier has been sent or given up on, with the controls it would not take. */
+  settled(refused: string[]): void;
+}
 
 export interface HeldPurifier {
-  /** What the purifier last reported, or nothing while it can't be reached. */
+  /** The settings the purifier last reported, or nothing while they are not known or it can't be reached. */
   current(): HeldSettings | undefined;
   /** Commands are waiting to go out or on their way. */
   busy(): boolean;
@@ -24,8 +40,8 @@ export interface HoldStore {
 export interface HoldSettings {
   /** How long the purifier's settings must stay still before they are put back, so a burst of presses is one restore. */
   quietMs: number;
-  /** Restores in a row that leave something changed before the purifier's own value is held instead. */
-  maxFailedRestores: number;
+  /** Restores in a row the purifier refuses for a setting before its own value is kept instead. */
+  maxRefusals: number;
   /** More restores than this within the window and the hold rests until the window has passed. */
   maxRestores: number;
   windowMs: number;
@@ -33,19 +49,35 @@ export interface HoldSettings {
 
 export const DEFAULT_HOLD_SETTINGS: HoldSettings = {
   quietMs: 2000,
-  maxFailedRestores: 2,
+  maxRefusals: 2,
   maxRestores: 10,
   windowMs: 5 * 60 * 1000,
 };
 
+/** For a purifier that has no hold. */
+export const NO_HOLD: Hold = {
+  isOn: () => false,
+  turnOn: () => undefined,
+  turnOff: () => undefined,
+  stop: () => undefined,
+  asked: () => undefined,
+  reported: () => undefined,
+  settled: () => undefined,
+};
+
 /** Keeps a purifier at the settings it had when the hold was turned on, putting back what its buttons change. */
-export class SettingsHold {
+export class SettingsHold implements Hold {
 
   private state: HoldState | undefined;
   private timer: NodeJS.Timeout | undefined;
-  private asking = false;
-  private restoring = false;
-  private failedRestores = 0;
+  /** The settings the running timer was started at, so a report that changes none of them does not restart it. */
+  private pending: string | undefined;
+  /** Asked for since the settings were last read. These are kept over what the purifier reports. */
+  private asks: HeldSettings = {};
+  /** The settings have to be read again: they were just asked for, or never read. */
+  private reading = false;
+  private restoring: HeldSettings | undefined;
+  private readonly refusals = new Map<string, number>();
   private restores: number[] = [];
   private resting = false;
 
@@ -56,6 +88,7 @@ export class SettingsHold {
     private readonly settings: HoldSettings = DEFAULT_HOLD_SETTINGS,
   ) {
     this.state = store.load();
+    this.reading = this.state !== undefined && !this.state.held;
   }
 
   isOn(): boolean {
@@ -68,19 +101,20 @@ export class SettingsHold {
     }
     this.state = {};
     this.store.save(this.state);
+    this.reading = true;
     // Settings asked for together with the hold are part of what it should keep.
-    this.asking = this.purifier.busy();
-    if (!this.asking) {
-      this.capture();
+    if (!this.purifier.busy()) {
+      this.read();
     }
   }
 
   turnOff(): void {
     this.stop();
     this.state = undefined;
-    this.asking = false;
-    this.restoring = false;
-    this.failedRestores = 0;
+    this.asks = {};
+    this.reading = false;
+    this.restoring = undefined;
+    this.refusals.clear();
     this.restores = [];
     this.resting = false;
     this.store.save(undefined);
@@ -89,85 +123,111 @@ export class SettingsHold {
   stop(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.pending = undefined;
   }
 
-  /** Call before anything but the hold asks the purifier to change. */
-  asked(): void {
-    if (!this.state) {
+  asked(changes: Partial<Controls>): void {
+    const asked = pick(changes);
+    if (!this.state || isEmpty(asked)) {
       return;
     }
     this.stop();
-    this.asking = true;
+    Object.assign(this.asks, asked);
+    // What a command changes on its own shows in the reports that follow it.
+    this.reading = true;
+    if (this.state.held) {
+      this.state = { held: { ...this.state.held, ...asked } };
+      this.store.save(this.state);
+    }
   }
 
-  /** Call for every report, after applying it. */
   reported(): void {
     if (!this.state || this.purifier.busy()) {
       return;
     }
-    if (!this.state.held) {
-      this.capture();
-      return;
-    }
-    this.stop();
-    if (isEmpty(this.drift())) {
-      return;
-    }
-    this.timer = setTimeout(() => this.restore(), this.settings.quietMs);
+    this.wait();
   }
 
-  /** Call when everything asked of the purifier has been sent or given up on. */
-  settled(): void {
+  settled(refused: string[]): void {
     if (!this.state) {
       return;
     }
-    if (this.asking) {
-      this.asking = false;
-      this.restoring = false;
-      this.failedRestores = 0;
-      this.capture();
-      return;
+    if (this.restoring) {
+      this.count(this.restoring, refused);
+      this.restoring = undefined;
     }
-    if (!this.restoring) {
-      return;
-    }
-    this.restoring = false;
-
-    const left = this.drift();
-    if (isEmpty(left)) {
-      this.failedRestores = 0;
-      return;
-    }
-    this.failedRestores++;
-    if (this.failedRestores < this.settings.maxFailedRestores) {
-      this.timer = setTimeout(() => this.restore(), this.settings.quietMs);
-      return;
-    }
-    this.failedRestores = 0;
-    this.log.warn(`virtual child lock could not put back ${Object.keys(left).join(', ')}, keeping what the purifier reports`);
-    this.capture();
+    this.wait();
   }
 
-  private capture(): void {
+  /** Starts the quiet time if there is something to do once the purifier has been still. */
+  private wait(): void {
     const current = this.purifier.current();
-    if (!this.state || !current) {
+    if (!current || !(this.reading || this.hasDrift())) {
+      this.stop();
       return;
     }
-    const { power, mode, airflow, plasmawave } = current;
-    this.state = { held: defined({ power, mode, airflow, plasmawave }) };
+    const pending = JSON.stringify(pick(current));
+    if (this.timer && pending === this.pending) {
+      return;
+    }
+    this.stop();
+    this.pending = pending;
+    this.timer = setTimeout(() => this.act(), this.settings.quietMs);
+  }
+
+  private act(): void {
+    this.stop();
+    if (this.purifier.busy() || (this.reading && !this.read())) {
+      return;
+    }
+    this.restore();
+  }
+
+  private read(): boolean {
+    const current = this.purifier.current();
+    if (!this.state || !current) {
+      return false;
+    }
+    this.state = { held: { ...pick(current), ...this.asks } };
+    this.asks = {};
+    this.reading = false;
+    this.refusals.clear();
     this.store.save(this.state);
-    this.log.debug('hold:capture', JSON.stringify(this.state.held));
+    this.log.debug('hold:read', JSON.stringify(this.state.held));
+    return true;
   }
 
   private restore(): void {
-    this.timer = undefined;
     const changes = this.drift();
-    if (isEmpty(changes) || this.purifier.busy() || this.rests()) {
+    if (isEmpty(changes) || this.rests()) {
       return;
     }
-    this.restoring = true;
+    this.restoring = changes;
     this.log.info('settings changed on the purifier, virtual child lock is putting back', describe(changes));
     this.purifier.want(changes);
+  }
+
+  /** Only a purifier seen keeping its own value counts. A failed command or another press is tried again. */
+  private count(restored: HeldSettings, refused: string[]): void {
+    const current = this.purifier.current();
+    const kept: HeldSettings = {};
+    for (const control of Object.keys(restored) as HeldControl[]) {
+      const refusals = refused.includes(control) ? (this.refusals.get(control) ?? 0) + 1 : 0;
+      if (refusals === 0 || !current) {
+        this.refusals.delete(control);
+      } else if (refusals < this.settings.maxRefusals) {
+        this.refusals.set(control, refusals);
+      } else {
+        this.refusals.delete(control);
+        Object.assign(kept, { [control]: current[control] });
+      }
+    }
+    if (isEmpty(kept) || !this.state?.held) {
+      return;
+    }
+    this.state = { held: { ...this.state.held, ...kept } };
+    this.store.save(this.state);
+    this.log.warn(`virtual child lock could not put back ${Object.keys(kept).join(', ')}, keeping what the purifier reports`);
   }
 
   private rests(): boolean {
@@ -183,8 +243,12 @@ export class SettingsHold {
       this.resting = true;
       this.log.warn(`virtual child lock put settings back ${this.restores.length} times in a row, resting`);
     }
-    this.timer = setTimeout(() => this.restore(), this.settings.windowMs - (now - this.restores[0]));
+    this.timer = setTimeout(() => this.act(), this.settings.windowMs - (now - this.restores[0]));
     return true;
+  }
+
+  private hasDrift(): boolean {
+    return !isEmpty(this.drift());
   }
 
   private drift(): HeldSettings {
@@ -210,8 +274,12 @@ export function drift(held: HeldSettings, current: HeldSettings): HeldSettings {
     return wanted;
   }
   return Object.fromEntries(
-    Object.entries(wanted).filter(([control, value]) => current[control as keyof HeldSettings] !== value),
+    Object.entries(wanted).filter(([control, value]) => current[control as HeldControl] !== value),
   );
+}
+
+function pick(settings: Partial<Controls>): HeldSettings {
+  return defined(Object.fromEntries(HELD.map(control => [control, settings[control]])));
 }
 
 function defined(settings: HeldSettings): HeldSettings {

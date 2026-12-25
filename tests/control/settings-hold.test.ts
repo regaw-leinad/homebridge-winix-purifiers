@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Airflow, Mode, Plasmawave, Power } from 'winix-api';
+import { Controls } from '../../src/control/control-loop';
 import {
-  drift, HeldPurifier, HeldSettings, HoldSettings, HoldState, HoldStore, SettingsHold,
+  drift, HeldPurifier, HeldSettings, HoldSettings, HoldState, HoldStore, NO_HOLD, SettingsHold,
 } from '../../src/control/settings-hold';
 
-const SETTINGS: HoldSettings = { quietMs: 2000, maxFailedRestores: 2, maxRestores: 3, windowMs: 60_000 };
+const SETTINGS: HoldSettings = { quietMs: 2000, maxRefusals: 2, maxRestores: 3, windowMs: 60_000 };
 const AUTO: HeldSettings = { power: Power.On, mode: Mode.Auto, airflow: Airflow.Low, plasmawave: Plasmawave.On };
 const MANUAL: HeldSettings = { ...AUTO, mode: Mode.Manual, airflow: Airflow.High };
+const OFF: HeldSettings = { ...AUTO, power: Power.Off, plasmawave: Plasmawave.Off };
 
 class FakePurifier implements HeldPurifier {
   state: HeldSettings | undefined = { ...AUTO };
@@ -28,16 +30,24 @@ class FakePurifier implements HeldPurifier {
   }
 
   /** A button press, the Winix app, or the purifier itself. */
-  report(status: HeldSettings): void {
+  report(status: HeldSettings = {}): void {
     Object.assign(this.state!, status);
     this.hold.reported();
   }
 
-  /** The control loop finishes, having changed these. */
-  settle(applied: HeldSettings = this.wants.at(-1) ?? {}): void {
-    Object.assign(this.state!, applied);
+  /** The Home app, a scene or an automation. */
+  ask(changes: Partial<Controls>): void {
+    this.hold.asked(changes);
+    this.sending = true;
+  }
+
+  /** The control loop finishes, having changed these. Without any, the last restore worked. */
+  settle(applied: HeldSettings = this.wants.at(-1) ?? {}, refused: string[] = []): void {
+    if (this.state) {
+      Object.assign(this.state, applied);
+    }
     this.sending = false;
-    this.hold.settled();
+    this.hold.settled(refused);
   }
 }
 
@@ -65,6 +75,7 @@ describe('SettingsHold', () => {
     hold = purifier.hold = new SettingsHold(purifier, store, log as never, SETTINGS);
   };
   const quiet = () => vi.advanceTimersByTimeAsync(SETTINGS.quietMs);
+  const warnings = () => log.warn.mock.calls.map(call => call.join(' '));
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -79,11 +90,13 @@ describe('SettingsHold', () => {
   });
 
   describe('turning on and off', () => {
-    it('should be off until turned on', () => {
+    it('should be off until turned on', async () => {
       expect(hold.isOn()).toBe(false);
 
       purifier.report({ power: Power.Off });
+      await quiet();
       expect(purifier.wants).toEqual([]);
+      expect(store.state).toBeUndefined();
     });
 
     it('should keep the settings the purifier has when turned on', () => {
@@ -93,22 +106,40 @@ describe('SettingsHold', () => {
       expect(store.state).toEqual({ held: AUTO });
     });
 
-    it('should keep settings asked for together with it', () => {
+    it('should keep only the settings it holds', () => {
+      Object.assign(purifier.state!, { brightness: '70', airQuality: '01' });
+      hold.turnOn();
+
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should keep the first settings when turned on twice', () => {
+      hold.turnOn();
+      purifier.state!.plasmawave = Plasmawave.Off;
+      hold.turnOn();
+
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should keep settings asked for together with it', async () => {
       purifier.sending = true;
       hold.turnOn();
       expect(store.state).toEqual({});
 
       purifier.settle(MANUAL);
+      await quiet();
       expect(store.state).toEqual({ held: MANUAL });
+      expect(purifier.wants).toEqual([]);
     });
 
-    it('should wait for the first report when the purifier cannot be reached', () => {
+    it('should wait for the first report when the purifier cannot be reached', async () => {
       purifier.state = undefined;
       hold.turnOn();
       expect(store.state).toEqual({});
 
       purifier.state = { ...MANUAL };
       hold.reported();
+      await quiet();
       expect(store.state).toEqual({ held: MANUAL });
     });
 
@@ -123,13 +154,53 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toEqual([]);
     });
 
+    it('should keep new settings when turned on again', () => {
+      hold.turnOn();
+      hold.turnOff();
+      purifier.state = { ...MANUAL };
+      hold.turnOn();
+
+      expect(store.state).toEqual({ held: MANUAL });
+    });
+
+    it('should do nothing more when turned off while putting settings back', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      hold.turnOff();
+      purifier.settle({});
+      await quiet();
+
+      expect(purifier.wants).toHaveLength(1);
+      expect(store.state).toBeUndefined();
+    });
+
+    it('should cancel a waiting restore when stopped', async () => {
+      hold.turnOn();
+      purifier.report({ plasmawave: Plasmawave.Off });
+      hold.stop();
+      await quiet();
+
+      expect(purifier.wants).toEqual([]);
+      expect(hold.isOn()).toBe(true);
+    });
+
     it('should carry on after a restart', async () => {
       create({ held: MANUAL });
       expect(hold.isOn()).toBe(true);
 
-      purifier.report({});
+      purifier.report();
       await quiet();
       expect(purifier.wants).toEqual([{ mode: Mode.Manual, airflow: Airflow.High }]);
+    });
+
+    it('should keep the first report after a restart that had nothing kept yet', async () => {
+      create({});
+      expect(hold.isOn()).toBe(true);
+
+      purifier.report();
+      await quiet();
+      expect(store.state).toEqual({ held: AUTO });
     });
   });
 
@@ -168,8 +239,29 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toEqual([]);
     });
 
+    it('should not start the quiet time over for a report that changes no setting', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await vi.advanceTimersByTimeAsync(1500);
+      purifier.report();
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
+    });
+
+    it('should not be held off by a stream of sensor reports', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      for (let reading = 0; reading < 10; reading++) {
+        await vi.advanceTimersByTimeAsync(500);
+        purifier.report({ airQuality: String(reading) } as never);
+      }
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
+    });
+
     it('should leave the fan speed to the purifier in auto', async () => {
       purifier.report({ airflow: Airflow.Turbo });
+      await quiet();
+      purifier.report({ airflow: Airflow.Sleep });
       await quiet();
 
       expect(purifier.wants).toEqual([]);
@@ -185,6 +277,16 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toEqual([{ airflow: Airflow.High }]);
     });
 
+    it('should put manual back when the purifier is switched to auto', async () => {
+      hold.turnOff();
+      purifier.state = { ...MANUAL };
+      hold.turnOn();
+
+      purifier.report({ mode: Mode.Auto, airflow: Airflow.Low });
+      await quiet();
+      expect(purifier.wants).toEqual([{ mode: Mode.Manual, airflow: Airflow.High }]);
+    });
+
     it('should ask for everything when turned off, since an off purifier reports other settings', async () => {
       purifier.report({ power: Power.Off, plasmawave: Plasmawave.Off });
       await quiet();
@@ -194,20 +296,26 @@ describe('SettingsHold', () => {
 
     it('should only turn the purifier back off when off is what it keeps', async () => {
       hold.turnOff();
-      purifier.state = { power: Power.Off, mode: Mode.Auto, airflow: Airflow.Low, plasmawave: Plasmawave.Off };
+      purifier.state = { ...OFF };
       hold.turnOn();
 
-      purifier.report({ power: Power.On, plasmawave: Plasmawave.On });
+      purifier.report({ power: Power.On, plasmawave: Plasmawave.On, mode: Mode.Manual });
       await quiet();
       expect(purifier.wants).toEqual([{ power: Power.Off }]);
     });
 
-    it('should not act while the purifier cannot be reached', async () => {
+    it('should not act while the purifier cannot be reached, and put the change back once it can', async () => {
       purifier.report({ plasmawave: Plasmawave.Off });
+      const unreachable = purifier.state;
       purifier.state = undefined;
       await quiet();
-
       expect(purifier.wants).toEqual([]);
+      expect(store.state).toEqual({ held: AUTO });
+
+      purifier.state = unreachable;
+      hold.reported();
+      await quiet();
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
     });
 
     it('should put back a second change after the first', async () => {
@@ -218,15 +326,41 @@ describe('SettingsHold', () => {
       purifier.report({ power: Power.Off });
       await quiet();
       expect(purifier.wants).toHaveLength(2);
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should not start another restore from reports that arrive during one', async () => {
+      purifier.report({ power: Power.Off, plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.report({ power: Power.On });
+      await quiet();
+
+      expect(purifier.wants).toHaveLength(1);
+    });
+
+    it('should put back a press made during a restore next', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.report({ mode: Mode.Manual });
+      purifier.settle();
+      await quiet();
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }, { mode: Mode.Auto }]);
+      expect(store.state).toEqual({ held: AUTO });
     });
   });
 
   describe('a change asked for through the plugin', () => {
     beforeEach(() => hold.turnOn());
 
-    it('should become what is kept', async () => {
-      hold.asked();
-      purifier.sending = true;
+    it('should become what is kept at once', () => {
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.High });
+
+      expect(store.state).toEqual({ held: MANUAL });
+    });
+
+    it('should not be put back', async () => {
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.High });
       purifier.report({ mode: Mode.Manual });
       purifier.settle({ mode: Mode.Manual, airflow: Airflow.High });
       await quiet();
@@ -235,35 +369,157 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toEqual([]);
     });
 
-    it('should cancel a restore that was waiting', async () => {
-      purifier.report({ plasmawave: Plasmawave.Off });
-      hold.asked();
-      purifier.sending = true;
+    it('should keep what the command changed on its own', async () => {
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.Sleep });
+      purifier.settle({ mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off });
       await quiet();
+
+      expect(store.state).toEqual({ held: { ...AUTO, mode: Mode.Manual, airflow: Airflow.Sleep, plasmawave: Plasmawave.Off } });
+      expect(purifier.wants).toEqual([]);
+    });
+
+    it('should keep what the command changed on its own when that is reported after it finished', async () => {
+      hold.turnOff();
+      purifier.state = { ...OFF };
+      hold.turnOn();
+
+      purifier.ask({ power: Power.On });
+      purifier.settle({ power: Power.On });
+      await vi.advanceTimersByTimeAsync(1000);
+      purifier.report({ plasmawave: Plasmawave.On });
+      await quiet();
+
+      expect(store.state).toEqual({ held: AUTO });
+      expect(purifier.wants).toEqual([]);
+    });
+
+    it('should still put back a press when the command was for a setting it does not hold', async () => {
+      purifier.report({ mode: Mode.Manual, airflow: Airflow.Turbo });
+      purifier.ask({ brightness: '30' } as never);
       purifier.settle({});
+      await quiet();
+
+      expect(purifier.wants).toEqual([{ mode: Mode.Auto }]);
+      expect(store.state).toEqual({ held: AUTO });
+    });
+
+    it('should read the other settings again once the command is done', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.High });
+      await quiet();
+      purifier.settle({ mode: Mode.Manual, airflow: Airflow.High });
+      await quiet();
 
       expect(purifier.wants).toEqual([]);
-      expect(store.state?.held?.plasmawave).toBe(Plasmawave.Off);
+      expect(store.state).toEqual({ held: { ...MANUAL, plasmawave: Plasmawave.Off } });
+    });
+
+    it('should be sent again when the purifier went offline before it landed', async () => {
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.High });
+      const before = purifier.state;
+      purifier.state = undefined;
+      purifier.settle({});
+      await quiet();
+      expect(store.state).toEqual({ held: MANUAL });
+
+      purifier.state = before;
+      hold.reported();
+      await quiet();
+      expect(store.state).toEqual({ held: MANUAL });
+      expect(purifier.wants).toEqual([{ mode: Mode.Manual, airflow: Airflow.High }]);
+    });
+
+    it('should be kept when asked during a restore', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.ask({ mode: Mode.Manual, airflow: Airflow.High });
+      purifier.settle({ mode: Mode.Manual, airflow: Airflow.High, plasmawave: Plasmawave.On });
+      await quiet();
+
+      expect(store.state).toEqual({ held: MANUAL });
+      expect(purifier.wants).toHaveLength(1);
+      expect(warnings()).toEqual([]);
+    });
+
+    it('should be ignored while the hold is off', async () => {
+      hold.turnOff();
+      purifier.ask({ mode: Mode.Manual });
+      purifier.settle({ mode: Mode.Manual });
+      await quiet();
+
+      expect(store.state).toBeUndefined();
     });
   });
 
-  describe('a purifier that will not go back', () => {
+  describe('a restore that does not land', () => {
     beforeEach(() => hold.turnOn());
 
-    it('should try again, then keep what the purifier reports', async () => {
+    it('should be tried again', async () => {
       purifier.report({ plasmawave: Plasmawave.Off });
       await quiet();
       purifier.settle({});
-      expect(log.warn).not.toHaveBeenCalled();
+      await quiet();
+      purifier.settle();
+
+      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }, { plasmawave: Plasmawave.On }]);
+      expect(store.state).toEqual({ held: AUTO });
+      expect(warnings()).toEqual([]);
+    });
+
+    it('should keep being tried while commands fail or buttons are pressed again', async () => {
+      purifier.report({ power: Power.Off });
+      for (let attempt = 0; attempt < SETTINGS.maxRestores; attempt++) {
+        await quiet();
+        purifier.settle({});
+      }
+
+      expect(purifier.wants).toHaveLength(SETTINGS.maxRestores);
+      expect(store.state).toEqual({ held: AUTO });
+      expect(warnings()).toEqual([]);
+    });
+
+    it('should keep what the purifier reports once it has refused a setting twice', async () => {
+      purifier.report({ plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.settle({}, ['plasmawave']);
+      expect(warnings()).toEqual([]);
 
       await quiet();
       expect(purifier.wants).toHaveLength(2);
-      purifier.settle({});
+      purifier.settle({}, ['plasmawave']);
 
-      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('could not put back plasmawave'));
-      expect(store.state?.held?.plasmawave).toBe(Plasmawave.Off);
+      expect(warnings()).toEqual(['virtual child lock could not put back plasmawave, keeping what the purifier reports']);
+      expect(store.state).toEqual({ held: { ...AUTO, plasmawave: Plasmawave.Off } });
       await quiet();
       expect(purifier.wants).toHaveLength(2);
+    });
+
+    it('should keep holding the settings the purifier did take', async () => {
+      purifier.report({ mode: Mode.Manual, plasmawave: Plasmawave.Off });
+      await quiet();
+      purifier.settle({ mode: Mode.Auto }, ['plasmawave']);
+      await quiet();
+      purifier.settle({}, ['plasmawave']);
+
+      expect(store.state).toEqual({ held: { ...AUTO, plasmawave: Plasmawave.Off } });
+
+      purifier.report({ mode: Mode.Manual });
+      await quiet();
+      expect(purifier.wants.at(-1)).toEqual({ mode: Mode.Auto });
+    });
+
+    it('should start counting again after a restore the purifier took', async () => {
+      for (let round = 0; round < 3; round++) {
+        purifier.report({ plasmawave: Plasmawave.Off });
+        await quiet();
+        purifier.settle({}, ['plasmawave']);
+        await quiet();
+        purifier.settle();
+        await vi.advanceTimersByTimeAsync(SETTINGS.windowMs);
+      }
+
+      expect(store.state).toEqual({ held: AUTO });
+      expect(warnings()).toEqual([]);
     });
   });
 
@@ -285,8 +541,10 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores);
 
       await pressAndRestore();
+      await pressAndRestore();
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores);
-      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('resting'));
+      expect(warnings()).toEqual(['virtual child lock put settings back 3 times in a row, resting']);
+      expect(store.state).toEqual({ held: AUTO });
 
       await vi.advanceTimersByTimeAsync(SETTINGS.windowMs);
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores + 1);
@@ -299,7 +557,7 @@ describe('SettingsHold', () => {
       }
 
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores * 3);
-      expect(log.warn).not.toHaveBeenCalled();
+      expect(warnings()).toEqual([]);
     });
 
     it('should end a rest when turned off and on', async () => {
@@ -315,120 +573,20 @@ describe('SettingsHold', () => {
       expect(purifier.wants).toHaveLength(SETTINGS.maxRestores + 1);
     });
   });
+});
 
-  describe('edges', () => {
-    it('should keep the first settings when turned on twice', () => {
-      hold.turnOn();
-      purifier.state!.plasmawave = Plasmawave.Off;
-      hold.turnOn();
+describe('NO_HOLD', () => {
+  it('should stay off', () => {
+    NO_HOLD.turnOn();
+    NO_HOLD.asked({ power: Power.Off });
+    NO_HOLD.reported();
+    NO_HOLD.settled([]);
 
-      expect(store.state).toEqual({ held: AUTO });
-    });
-
-    it('should keep the first report after a restart that had nothing kept yet', () => {
-      create({});
-      expect(hold.isOn()).toBe(true);
-
-      purifier.report({});
-      expect(store.state).toEqual({ held: AUTO });
-    });
-
-    it('should do nothing more when turned off while putting settings back', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      await quiet();
-      hold.turnOff();
-      purifier.settle({});
-      await quiet();
-
-      expect(purifier.wants).toHaveLength(1);
-      expect(store.state).toBeUndefined();
-    });
-
-    it('should cancel a waiting restore when stopped', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      hold.stop();
-      await quiet();
-
-      expect(purifier.wants).toEqual([]);
-      expect(hold.isOn()).toBe(true);
-    });
-
-    it('should not start another restore from reports that arrive during one', async () => {
-      hold.turnOn();
-      purifier.report({ power: Power.Off, plasmawave: Plasmawave.Off });
-      await quiet();
-      purifier.report({ power: Power.On });
-      await quiet();
-
-      expect(purifier.wants).toHaveLength(1);
-    });
-
-    it('should put back a press made during a restore next', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      await quiet();
-      purifier.report({ mode: Mode.Manual });
-      purifier.settle();
-      await quiet();
-
-      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }, { mode: Mode.Auto }]);
-    });
-
-    it('should keep what was asked for during a restore', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      await quiet();
-      hold.asked();
-      purifier.settle({ mode: Mode.Manual, airflow: Airflow.High });
-      await quiet();
-
-      expect(store.state).toEqual({ held: { ...MANUAL, plasmawave: Plasmawave.Off } });
-      expect(purifier.wants).toHaveLength(1);
-      expect(log.warn).not.toHaveBeenCalled();
-    });
-
-    it('should keep the settings when a restore lands on the second try', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      await quiet();
-      purifier.settle({});
-      await quiet();
-      purifier.settle();
-
-      expect(purifier.wants).toHaveLength(2);
-      expect(store.state).toEqual({ held: AUTO });
-      expect(log.warn).not.toHaveBeenCalled();
-    });
-
-    it('should put the change back once the purifier can be reached again', async () => {
-      hold.turnOn();
-      purifier.report({ plasmawave: Plasmawave.Off });
-      const unreachable = purifier.state;
-      purifier.state = undefined;
-      await quiet();
-      expect(purifier.wants).toEqual([]);
-
-      purifier.state = unreachable;
-      hold.reported();
-      await quiet();
-      expect(purifier.wants).toEqual([{ plasmawave: Plasmawave.On }]);
-    });
-
-    it('should ignore a settle it did not cause', () => {
-      hold.turnOn();
-      purifier.state!.plasmawave = Plasmawave.Off;
-      hold.settled();
-
-      expect(store.state).toEqual({ held: AUTO });
-    });
+    expect(NO_HOLD.isOn()).toBe(false);
   });
 });
 
 describe('drift', () => {
-  const OFF: HeldSettings = { ...AUTO, power: Power.Off, plasmawave: Plasmawave.Off };
-
   it.each<[string, HeldSettings, HeldSettings, HeldSettings]>([
     ['nothing changed', AUTO, AUTO, {}],
     ['auto picks its speed', AUTO, { ...AUTO, airflow: Airflow.Turbo }, {}],

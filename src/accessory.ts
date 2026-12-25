@@ -8,6 +8,7 @@ import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
+import { SettingsHold } from './control/settings-hold';
 import { debounce } from './debounce';
 import { StatusSource } from './status/status-source';
 
@@ -62,13 +63,13 @@ export class WinixPurifierAccessory {
     this.device = new Device(deviceId, this.log, this.platform.client, {
       changed: () => this.sendHomekitUpdate(),
       check: () => this.source.refresh(deviceId),
-    }, accessory.context.attributes, undefined, {
+    }, accessory.context.attributes, undefined, purifier => new SettingsHold(purifier, {
       load: () => accessory.context.hold,
       save: hold => {
         accessory.context.hold = hold;
         this.platform.saveAccessory(accessory);
       },
-    });
+    }, this.log));
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
@@ -225,6 +226,11 @@ export class WinixPurifierAccessory {
         .onGet(this.getVirtualChildLock.bind(this))
         .onSet(this.setVirtualChildLock.bind(this)),
     );
+    // Without its switch there would be no way to turn it off.
+    const mayGetSwitchLater = !!config.exposeVirtualChildLock && !attributesKnown;
+    if (!this.virtualChildLock && !mayGetSwitchLater && this.device.hold.isOn()) {
+      this.device.hold.turnOff();
+    }
 
     this.pollutionLamp = this.syncService(
       !!config.exposePollutionLamp && this.device.has(Attribute.PollutionLamp),

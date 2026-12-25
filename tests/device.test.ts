@@ -3,6 +3,7 @@ import {
   Airflow, AirQuality, ChildLock, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError, WinixClient,
 } from 'winix-api';
 import { Device } from '../src/device';
+import { HeldPurifier } from '../src/control/settings-hold';
 
 vi.mock('winix-api', async () => {
   const enums = {
@@ -426,5 +427,86 @@ describe('Device', () => {
       expect(state.plasmawave).toBe(Plasmawave.Off);
       expect(state.ambientLight).toBe(0);
     });
+  });
+
+  describe('with a hold', () => {
+    const hold = {
+      isOn: vi.fn(), turnOn: vi.fn(), turnOff: vi.fn(), stop: vi.fn(), asked: vi.fn(), reported: vi.fn(), settled: vi.fn(),
+    };
+    let held: HeldPurifier;
+    const settle = () => vi.advanceTimersByTimeAsync(60_000);
+
+    beforeEach(() => {
+      device = new Device(DEVICE_ID, mockLog, client, listener, [], undefined, purifier => {
+        held = purifier;
+        return hold;
+      });
+    });
+
+    it('should tell it what was asked for', () => {
+      device.setAirflow(Airflow.High);
+
+      expect(hold.asked).toHaveBeenCalledWith({ power: Power.On, mode: Mode.Manual, airflow: Airflow.High });
+    });
+
+    it('should tell it about every report', () => {
+      device.apply(mockStatus);
+      device.apply({ airQuality: AirQuality.Poor });
+
+      expect(hold.reported).toHaveBeenCalledTimes(2);
+    });
+
+    it('should tell it when the commands are out', async () => {
+      device.apply(mockStatus);
+      device.setPlasmawave(Plasmawave.Off);
+      expect(held.busy()).toBe(true);
+      expect(hold.settled).not.toHaveBeenCalled();
+
+      await settle();
+      expect(held.busy()).toBe(false);
+      expect(hold.settled).toHaveBeenCalledWith([]);
+    });
+
+    it('should send what it wants without counting that as asked for', async () => {
+      device.apply(mockStatus);
+      held.want({ plasmawave: Plasmawave.Off });
+      await settle();
+
+      expect(client.setPlasmawave).toHaveBeenCalledWith(DEVICE_ID, Plasmawave.Off);
+      expect(hold.asked).not.toHaveBeenCalled();
+      expect(hold.settled).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not show it settings before the first full status', () => {
+      expect(held.current()).toBeUndefined();
+
+      device.apply({ airQuality: AirQuality.Poor });
+      expect(held.current()).toBeUndefined();
+
+      device.apply(mockStatus);
+      expect(held.current()).toMatchObject({ power: Power.On, mode: Mode.Auto, plasmawave: Plasmawave.On });
+    });
+
+    it('should not show it settings while the purifier cannot be reached', () => {
+      device.apply(mockStatus);
+      device.setReachable(false);
+      expect(held.current()).toBeUndefined();
+
+      device.setReachable(true);
+      expect(held.current()).toBeDefined();
+    });
+
+    it('should stop it when stopped', () => {
+      device.stop();
+
+      expect(hold.stop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('should have no hold unless given one', () => {
+    device.setPower(Power.On);
+    device.hold.turnOn();
+
+    expect(device.hold.isOn()).toBe(false);
   });
 });

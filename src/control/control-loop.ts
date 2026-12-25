@@ -21,8 +21,8 @@ export interface ControlListener {
   changed(): void;
   /** Commands went out. Ask the purifier for a fresh reading. */
   check(): void;
-  /** Everything asked for has been sent or given up on. */
-  settled(): void;
+  /** Everything asked for has been sent or given up on. Refused are the controls the purifier kept its own value for. */
+  settled(refused: Control[]): void;
 }
 
 export interface ControlSettings {
@@ -56,6 +56,8 @@ export class ControlLoop {
   private readonly unconfirmed = new Map<Control, Controls[Control]>();
   private startTimer: NodeJS.Timeout | undefined;
   private running = false;
+  private stopped = false;
+  private refused: Control[] = [];
   private wait: Wait | null = null;
 
   constructor(
@@ -98,6 +100,7 @@ export class ControlLoop {
     clearTimeout(this.startTimer);
     this.startTimer = undefined;
     this.target = {};
+    this.stopped = true;
   }
 
   private async run(): Promise<void> {
@@ -120,7 +123,11 @@ export class ControlLoop {
     this.attempts.clear();
     this.unconfirmed.clear();
     this.running = false;
-    this.listener.settled();
+    const refused = this.refused;
+    this.refused = [];
+    if (!this.stopped) {
+      this.listener.settled(refused);
+    }
   }
 
   private async sendAll(): Promise<boolean> {
@@ -145,6 +152,7 @@ export class ControlLoop {
     if (attempt > this.settings.maxAttempts) {
       this.log.warn(`purifier did not change ${control} to ${value} after ${this.settings.maxAttempts} tries, giving up`);
       delete this.target[control];
+      this.refused.push(control);
       this.listener.changed();
       return false;
     }
