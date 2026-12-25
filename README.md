@@ -45,8 +45,19 @@ The rest are optional and turned on in the plugin's settings. A tile is skipped 
 | Auto, Sleep | A switch for each mode, handy in scenes and automations |
 | Display light | Dimmable light for the purifier's display |
 | Child lock | Switch |
+| Virtual child lock | Switch, for purifiers without a child lock |
 | Pollution lamp | Switch for the air quality indicator light |
 | UV | Switch |
+
+## Virtual child lock
+
+For a purifier that has no child lock and whose buttons get pressed by small hands. While the switch is on, the purifier is kept at the power, mode, fan speed and PlasmaWave it had when you turned the switch on. A change made with its buttons is put back a few seconds later.
+
+- Changes from the Home app, scenes and automations still work, and become the settings that are kept.
+- It does not stop the press. The purifier changes, then changes back.
+- Changes from the Winix app are put back too. They look the same as a button press.
+- In Auto, the purifier still picks its own fan speed.
+- It can't put back the Wi-Fi button. A purifier taken off Wi-Fi shows as No Response until someone presses that button again.
 
 ## Live device updates
 

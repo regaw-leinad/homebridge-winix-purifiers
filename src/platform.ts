@@ -17,6 +17,7 @@ import { DeviceOverride, WinixPlatformConfig } from './config';
 import { WinixPurifierAccessory } from './accessory';
 import { WinixClient, WinixDevice, WinixEventStream } from 'winix-api';
 import { DeviceLogger } from './logger';
+import { HoldState } from './control/settings-hold';
 import { assertError } from './errors';
 import { decrypt } from './encryption';
 import { StatusSource } from './status/status-source';
@@ -34,6 +35,7 @@ const INSTALL_ID_FILE_NAME = 'install-id';
 export interface DeviceContext extends UnknownContext {
   device: WinixDevice;
   attributes?: string[];
+  hold?: HoldState;
 }
 
 export class WinixPurifierPlatform implements DynamicPlatformPlugin {

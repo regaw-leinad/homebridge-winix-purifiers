@@ -18,6 +18,7 @@ Add this to the `platforms` section:
       "exposeSleepSwitch": false,
       "exposeDisplayLight": false,
       "exposeChildLock": false,
+      "exposeVirtualChildLock": false,
       "exposePollutionLamp": false,
       "exposeUV": false,
       "filterReplacementIndicatorPercentage": 10,
@@ -59,6 +60,7 @@ Add this to the `platforms` section:
 | `exposeSleepSwitch` | `false` | Add a switch for Sleep mode. |
 | `exposeDisplayLight` | `false` | Add the display as a dimmable light, on purifiers with display brightness. Counts as a light in HomeKit. |
 | `exposeChildLock` | `false` | Add a Child Lock switch, on purifiers with a child lock. |
+| `exposeVirtualChildLock` | `false` | Add a [Virtual Child Lock](../README.md#virtual-child-lock) switch, on purifiers without a child lock. |
 | `exposePollutionLamp` | `false` | Add a switch for the air quality indicator light, on purifiers with one. |
 | `exposeUV` | `false` | Add a UV switch, on purifiers with UV. |
 | `filterReplacementIndicatorPercentage` | `10` | Filter life at or below this turns on the change-filter alert. |
@@ -79,6 +81,7 @@ Add this to the `platforms` section:
 | `deviceOverrides[].nameSleepSwitch` | `"Sleep"` | Name of the Sleep switch. |
 | `deviceOverrides[].nameDisplayLight` | `"Display Light"` | Name of the display light. |
 | `deviceOverrides[].nameChildLock` | `"Child Lock"` | Name of the Child Lock switch. |
+| `deviceOverrides[].nameVirtualChildLock` | `"Virtual Child Lock"` | Name of the Virtual Child Lock switch. |
 | `deviceOverrides[].namePollutionLamp` | `"Pollution Lamp"` | Name of the Pollution Lamp switch. |
 | `deviceOverrides[].nameUV` | `"UV"` | Name of the UV switch. |
 

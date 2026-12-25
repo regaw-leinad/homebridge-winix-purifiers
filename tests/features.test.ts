@@ -30,6 +30,7 @@ const TILES_BEFORE_DETECTION = {
 };
 const EVERYTHING = {
   ...TILES_BEFORE_DETECTION, exposeDisplayLight: true, exposeChildLock: true, exposePollutionLamp: true, exposeUV: true,
+  exposeVirtualChildLock: true,
 };
 // A real status with the two attributes no purifier we have reports.
 const XQ = { ...C710, A09: '1', A10: '0' };
@@ -41,6 +42,7 @@ const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
   ambientLight: [hap.Service.LightSensor, 'light-sensor-ambient'],
   displayLight: [hap.Service.Lightbulb, 'light-display'],
   childLock: [hap.Service.Switch, 'switch-child-lock'],
+  virtualChildLock: [hap.Service.Switch, 'switch-virtual-child-lock'],
   pollutionLamp: [hap.Service.Switch, 'switch-pollution-lamp'],
   uv: [hap.Service.Switch, 'switch-uv'],
   autoSwitch: [hap.Service.Switch, 'switch-auto'],
@@ -127,6 +129,7 @@ describe('features from what the purifier reports', () => {
       expect(!!tile(accessory, 'ambientLight')).toBe(listed('S14'));
       expect(!!tile(accessory, 'displayLight')).toBe(listed('A16'));
       expect(!!tile(accessory, 'childLock')).toBe(listed('A08'));
+      expect(!!tile(accessory, 'virtualChildLock')).toBe(!listed('A08'));
       expect(!!tile(accessory, 'pollutionLamp')).toBe(listed('A09'));
       expect(!!tile(accessory, 'uv')).toBe(listed('A10'));
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(listed('S04'));
@@ -201,10 +204,12 @@ describe('features from what the purifier reports', () => {
   });
 
   describe('C545', () => {
-    it('gets no new tiles or controls, even with everything switched on', async () => {
+    it('gets only the virtual child lock as a new tile, even with everything switched on', async () => {
       const { accessory } = await start(C545);
 
-      expect(tiles(accessory)).toEqual(['airQuality', 'plasmawave', 'ambientLight', 'autoSwitch', 'sleepSwitch']);
+      expect(tiles(accessory)).toEqual([
+        'airQuality', 'plasmawave', 'ambientLight', 'virtualChildLock', 'autoSwitch', 'sleepSwitch',
+      ]);
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(false);
     });
 
@@ -216,7 +221,7 @@ describe('features from what the purifier reports', () => {
 
   describe('name overrides', () => {
     const nameKeys = Object.keys(configSchema.schema.properties.deviceOverrides.items.properties)
-      .filter(key => key.startsWith('name') && key !== 'nameDevice');
+      .filter(key => key.startsWith('name') && key !== 'nameDevice' && key !== 'nameVirtualChildLock');
 
     it('applies every name the settings screen can save', async () => {
       const override = Object.fromEntries(nameKeys.map(key => [key, `Custom ${key}`]));
@@ -227,6 +232,77 @@ describe('features from what the purifier reports', () => {
       for (const key of nameKeys) {
         expect(tileNames).toContain(`Custom ${key}`);
       }
+    });
+  });
+
+  describe('virtual child lock', () => {
+    const POLL_MS = 3_600_000;
+    const lock = (accessory: PlatformAccessory) => tile(accessory, 'virtualChildLock')!.getCharacteristic(On);
+
+    it('is left off unless switched on in the config', async () => {
+      const { accessory } = await start(C545, { config: TILES_BEFORE_DETECTION });
+      expect(tile(accessory, 'virtualChildLock')).toBeUndefined();
+    });
+
+    it('is not offered on a purifier with a child lock of its own', async () => {
+      const { accessory } = await start(C710, { modelId: 'C710_US', modelName: 'C710' });
+
+      expect(tile(accessory, 'virtualChildLock')).toBeUndefined();
+      expect(tile(accessory, 'childLock')).toBeDefined();
+    });
+
+    it('is not offered before the purifier has said what it has', async () => {
+      winix.failStatus = 503;
+      const { accessory } = await start(C545);
+      expect(tile(accessory, 'virtualChildLock')).toBeUndefined();
+    });
+
+    it('takes the name set for it', async () => {
+      const { accessory } = await start(C545, { override: { deviceId: 'x', nameVirtualChildLock: 'Ellie Proof' } });
+      expect(tile(accessory, 'virtualChildLock')!.getCharacteristic(hap.Characteristic.Name).value).toBe('Ellie Proof');
+    });
+
+    it('puts back a change made on the purifier', async () => {
+      const { accessory, hapWrite } = await start(C545);
+      expect(lock(accessory).value).toBe(false);
+      expect(await hapWrite(lock(accessory), true)).toBe(0);
+
+      winix.attributes.A02 = '0';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+
+      expect(winix.controlRequests()).toEqual(['A02:1']);
+      expect(lock(accessory).value).toBe(true);
+    });
+
+    it('leaves the purifier alone while it is off', async () => {
+      const { accessory } = await start(C545);
+      expect(lock(accessory).value).toBe(false);
+
+      winix.attributes.A02 = '0';
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+
+      expect(winix.controlRequests()).toEqual([]);
+    });
+
+    it('keeps a change made from the Home app', async () => {
+      const { accessory, hapWrite } = await start(C545);
+      await hapWrite(lock(accessory), true);
+
+      const plasmawave = tile(accessory, 'plasmawave')!.getCharacteristic(On);
+      expect(await hapWrite(plasmawave, false)).toBe(0);
+      await vi.advanceTimersByTimeAsync(POLL_MS + 30_000);
+
+      expect(winix.controlRequests()).toEqual(['A07:0']);
+      expect(plasmawave.value).toBe(false);
+    });
+
+    it('is still on after a restart', async () => {
+      const first = await start(C545);
+      await first.hapWrite(lock(first.accessory), true);
+      first.handler.stop();
+
+      const second = await start(C545, { accessory: first.accessory });
+      expect(lock(second.accessory).value).toBe(true);
     });
   });
 

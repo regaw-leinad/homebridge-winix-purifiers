@@ -43,7 +43,7 @@ class FakePurifier implements Purifier {
 describe('ControlLoop', () => {
   let purifier: FakePurifier;
   let loop: ControlLoop;
-  const listener = { changed: vi.fn(), check: vi.fn() };
+  const listener = { changed: vi.fn(), check: vi.fn(), settled: vi.fn() };
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
   beforeEach(() => {
@@ -58,6 +58,29 @@ describe('ControlLoop', () => {
   });
 
   const settle = () => vi.advanceTimersByTimeAsync(60 * 1000);
+
+  describe('when it is done', () => {
+    it('should be busy from the ask until the purifier matches, then say it has settled', async () => {
+      expect(loop.busy()).toBe(false);
+
+      loop.want({ airflow: Airflow.High });
+      expect(loop.busy()).toBe(true);
+      await vi.advanceTimersByTimeAsync(SETTINGS.startDelayMs);
+      expect(loop.busy()).toBe(true);
+      expect(listener.settled).not.toHaveBeenCalled();
+
+      await settle();
+      expect(loop.busy()).toBe(false);
+      expect(listener.settled).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not be busy after it is stopped before sending', () => {
+      loop.want({ airflow: Airflow.High });
+      loop.stop();
+
+      expect(loop.busy()).toBe(false);
+    });
+  });
 
   describe('what it shows', () => {
     it('should hold what was asked for until the purifier reports it', async () => {

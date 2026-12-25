@@ -17,6 +17,7 @@ export interface DeviceOverride {
   nameChildLock?: string;
   namePollutionLamp?: string;
   nameUV?: string;
+  nameVirtualChildLock?: string;
 }
 
 export interface WinixPlatformConfig {
@@ -28,6 +29,7 @@ export interface WinixPlatformConfig {
   exposeSleepSwitch?: boolean;
   exposeDisplayLight?: boolean;
   exposeChildLock?: boolean;
+  exposeVirtualChildLock?: boolean;
   exposePollutionLamp?: boolean;
   exposeUV?: boolean;
   filterReplacementIndicatorPercentage?: number;

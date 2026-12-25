@@ -21,6 +21,8 @@ export interface ControlListener {
   changed(): void;
   /** Commands went out. Ask the purifier for a fresh reading. */
   check(): void;
+  /** Everything asked for has been sent or given up on. */
+  settled(): void;
 }
 
 export interface ControlSettings {
@@ -77,6 +79,10 @@ export class ControlLoop {
     this.startTimer = setTimeout(() => this.run(), this.settings.startDelayMs);
   }
 
+  busy(): boolean {
+    return this.running || this.startTimer !== undefined;
+  }
+
   wanted(): Partial<Controls> {
     return { ...this.target };
   }
@@ -90,10 +96,12 @@ export class ControlLoop {
 
   stop(): void {
     clearTimeout(this.startTimer);
+    this.startTimer = undefined;
     this.target = {};
   }
 
   private async run(): Promise<void> {
+    this.startTimer = undefined;
     this.running = true;
 
     while (await this.sendAll()) {
@@ -112,6 +120,7 @@ export class ControlLoop {
     this.attempts.clear();
     this.unconfirmed.clear();
     this.running = false;
+    this.listener.settled();
   }
 
   private async sendAll(): Promise<boolean> {
