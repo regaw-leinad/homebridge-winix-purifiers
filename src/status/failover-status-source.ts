@@ -27,15 +27,19 @@ interface Watched {
 /** Runs the first source that is available, in the order given, and falls back down the list. */
 export class FailoverStatusSource implements StatusSource {
 
+  readonly name = 'failover';
   private readonly entries: Entry[];
   private readonly watched = new Map<string, Watched>();
   private onAvailable: (available: boolean) => void = () => undefined;
   private available?: boolean;
+  private activeName?: string;
 
+  /** onActive is given the name of the source now in use, or undefined while none is. */
   constructor(
     sources: StatusSource[],
     private readonly settings: FailoverSettings,
     private readonly log: Logger,
+    private readonly onActive: (name: string | undefined) => void,
   ) {
     this.entries = sources.map(source => ({ source, started: false, available: false, graceTimer: null }));
   }
@@ -72,7 +76,7 @@ export class FailoverStatusSource implements StatusSource {
       return;
     }
 
-    this.log.debug(`Status source ${this.name(entry)}: starting`);
+    this.log.debug(`Status source ${entry.source.name}: starting`);
     entry.started = true;
     await entry.source.start(available => this.onSourceAvailable(index, available));
     await Promise.all([...this.watched].map(
@@ -119,7 +123,7 @@ export class FailoverStatusSource implements StatusSource {
       return;
     }
 
-    this.log.debug(`Status source ${this.name(entry)}: ${available ? 'available' : 'unavailable'}`);
+    this.log.debug(`Status source ${entry.source.name}: ${available ? 'available' : 'unavailable'}`);
     if (!available) {
       entry.graceTimer = setTimeout(() => this.startFrom(index + 1), this.settings.graceMs);
     }
@@ -130,6 +134,12 @@ export class FailoverStatusSource implements StatusSource {
     const active = this.activeIndex();
     if (active >= 0) {
       this.entries.slice(active + 1).forEach(entry => this.stopEntry(entry));
+    }
+
+    const name = this.entries[active]?.source.name;
+    if (name !== this.activeName) {
+      this.activeName = name;
+      this.onActive(name);
     }
 
     const available = active >= 0;
@@ -144,7 +154,7 @@ export class FailoverStatusSource implements StatusSource {
     if (!entry.started) {
       return;
     }
-    this.log.debug(`Status source ${this.name(entry)}: stopping`);
+    this.log.debug(`Status source ${entry.source.name}: stopping`);
     entry.started = false;
     entry.available = false;
     entry.graceTimer = clearTimer(entry.graceTimer);
@@ -153,9 +163,5 @@ export class FailoverStatusSource implements StatusSource {
 
   private activeIndex(): number {
     return this.entries.findIndex(entry => entry.available);
-  }
-
-  private name(entry: Entry): string {
-    return entry.source.constructor.name;
   }
 }

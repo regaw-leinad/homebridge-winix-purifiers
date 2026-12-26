@@ -6,6 +6,7 @@ import { StatusListener, StatusSource } from './status-source';
 
 export class PollingStatusSource implements StatusSource {
 
+  readonly name = 'polling';
   private readonly pollers = new Map<string, DevicePoller>();
 
   constructor(
