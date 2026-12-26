@@ -14,6 +14,7 @@ export interface EventStream {
 
 export class LiveStatusSource implements StatusSource {
 
+  readonly name = 'live';
   private readonly devices = new Map<string, LiveDevice>();
   private onAvailable: (available: boolean) => void = () => undefined;
   private available?: boolean;

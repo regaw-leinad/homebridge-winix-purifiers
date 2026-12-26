@@ -5,7 +5,7 @@ import {
 } from 'winix-api';
 import { Device } from '../../src/device';
 import { DevicePoller } from '../../src/status/device-poller';
-import { DEFAULT_POLLING_SETTINGS } from '../../src/status/polling-settings';
+import { DEFAULT_POLLING_SETTINGS, earlyReadsPerWindow } from '../../src/status/polling-settings';
 
 const mockLog = {
   debug: vi.fn(),
@@ -190,13 +190,95 @@ describe('DevicePoller', () => {
   });
 
   describe('refresh', () => {
-    it('should poll after the refresh delay', async () => {
+    const REGULAR_MS = DEFAULT_POLLING_SETTINGS.intervalMs;
+    const EARLY_MS = DEFAULT_POLLING_SETTINGS.refreshDelayMs;
+
+    beforeEach(async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.999);
       client.getDeviceStatus.mockResolvedValue(mockStatus);
+      poller = newPoller(REGULAR_MS);
+      await poller.initialFetch();
       poller.start();
+      client.getDeviceStatus.mockClear();
+    });
+
+    it('should poll after the refresh delay', async () => {
+      poller.refresh();
+      await vi.advanceTimersByTimeAsync(EARLY_MS - 1);
+      expect(client.getDeviceStatus).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('should wait a full interval for the next regular poll after an early one', async () => {
+      poller.refresh();
+      await vi.advanceTimersByTimeAsync(EARLY_MS);
+
+      await vi.advanceTimersByTimeAsync(REGULAR_MS - 1);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('should leave a second refresh soon after to the regular poll', async () => {
+      poller.refresh();
+      await vi.advanceTimersByTimeAsync(EARLY_MS);
 
       poller.refresh();
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(onStatus).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(EARLY_MS);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(REGULAR_MS);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('should count refreshes that arrive together as one', async () => {
+      poller.refresh();
+      await vi.advanceTimersByTimeAsync(1000);
+      poller.refresh();
+
+      await vi.advanceTimersByTimeAsync(EARLY_MS - 1000);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('should stay under the limit and keep regular polls on time when refreshed every few seconds', async () => {
+      const polledAt: number[] = [];
+      client.getDeviceStatus.mockImplementation(async () => {
+        polledAt.push(Date.now());
+        return mockStatus;
+      });
+
+      for (let second = 0; second < 1800; second += 10) {
+        poller.refresh();
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+
+      const { windowMs, requestsPerWindow } = DEFAULT_POLLING_SETTINGS;
+      const busiest = Math.max(...polledAt.map(start => polledAt.filter(at => at >= start && at < start + windowMs).length));
+      expect(busiest).toBeLessThanOrEqual(requestsPerWindow);
+      const longestGap = Math.max(...polledAt.slice(1).map((at, index) => at - polledAt[index]));
+      expect(longestGap).toBeLessThanOrEqual(REGULAR_MS);
+    });
+
+    it('should still read early when asked while a poll is in flight', async () => {
+      let finish: (status: DeviceStatus) => void = () => undefined;
+      client.getDeviceStatus.mockReturnValueOnce(new Promise<DeviceStatus>(resolve => finish = resolve));
+      await vi.advanceTimersByTimeAsync(REGULAR_MS);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
+
+      poller.refresh();
+      finish(mockStatus);
+      await vi.advanceTimersByTimeAsync(EARLY_MS);
+
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [90, 1], [120, 3], [300, 6], [600, 7], [3600, 7], [60, 0],
+    ])('should leave room for early reads after regular polls every %i seconds: %i', (seconds, early) => {
+      expect(earlyReadsPerWindow({ ...DEFAULT_POLLING_SETTINGS, intervalMs: seconds * 1000 })).toBe(early);
     });
   });
 
@@ -279,6 +361,7 @@ describe('DevicePoller', () => {
 
     it('should not pause status when a command is rate limited', async () => {
       client.getDeviceStatus.mockResolvedValue(mockStatus);
+      poller = newPoller(DEFAULT_POLLING_SETTINGS.intervalMs);
       await poller.initialFetch();
       poller.start();
 
@@ -311,23 +394,22 @@ describe('DevicePoller', () => {
       expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
     });
 
-    it('should hold refreshes once 8 status requests landed in 10 minutes', async () => {
+    it('should not spend an early read while Winix has the purifier paused', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       client.getDeviceStatus.mockResolvedValue(mockStatus);
+      poller = newPoller(DEFAULT_POLLING_SETTINGS.intervalMs);
       await poller.initialFetch();
+      client.getDeviceStatus.mockRejectedValueOnce(new RateLimitError(600_000));
       poller.start();
-
-      for (let refresh = 0; refresh < 7; refresh++) {
-        poller.refresh();
-        await vi.advanceTimersByTimeAsync(3_000);
-      }
-      expect(client.getDeviceStatus).toHaveBeenCalledTimes(8);
+      await vi.advanceTimersByTimeAsync(0);
 
       poller.refresh();
-      await vi.advanceTimersByTimeAsync(3_000);
-      expect(client.getDeviceStatus).toHaveBeenCalledTimes(8);
+      await vi.advanceTimersByTimeAsync(630_000);
+      client.getDeviceStatus.mockClear();
 
-      await vi.advanceTimersByTimeAsync(600_000 - 24_000);
-      expect(client.getDeviceStatus).toHaveBeenCalledTimes(9);
+      poller.refresh();
+      await vi.advanceTimersByTimeAsync(DEFAULT_POLLING_SETTINGS.refreshDelayMs);
+      expect(client.getDeviceStatus).toHaveBeenCalledTimes(1);
     });
 
     it('should handle RateLimitError during initialFetch gracefully', async () => {

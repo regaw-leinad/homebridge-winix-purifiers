@@ -85,6 +85,13 @@ Winix reports it isn't connected. The Homebridge log says which kind: "Wi-Fi was
 </details>
 
 <details>
+<summary><b>Changes take a while to show up</b></summary>
+
+Check the Homebridge log. "Live updates from Winix are not available" means the live connection is down, so purifiers are checked on the polling interval until it returns. "Live updates from Winix are back" means changes arrive right away again.
+
+</details>
+
+<details>
 <summary><b>The log says a purifier is not answering live update requests</b></summary>
 
 If the Winix app can still reach that purifier, turn off **Live Updates** in the plugin's settings and [open an issue](https://github.com/regaw-leinad/homebridge-winix-purifiers/issues) with your model.

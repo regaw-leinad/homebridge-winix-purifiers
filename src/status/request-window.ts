@@ -14,6 +14,9 @@ export class RequestWindow {
   }
 
   waitMs(now = Date.now()): number {
+    if (this.limit <= 0) {
+      return Infinity;
+    }
     this.prune(now);
     if (this.sentAt.length < this.limit) {
       return 0;

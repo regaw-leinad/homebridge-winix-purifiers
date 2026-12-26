@@ -13,6 +13,9 @@ class FakeSource implements StatusSource {
   listeners = new Map<string, StatusListener>();
   setAvailable: (available: boolean) => void = () => undefined;
 
+  constructor(readonly name: string) {
+  }
+
   start = vi.fn(async (onAvailable: (available: boolean) => void) => {
     this.setAvailable = onAvailable;
     onAvailable(this.availableAtStart);
@@ -35,6 +38,7 @@ const newListener = () => ({ status: vi.fn(), reachable: vi.fn() }) satisfies St
 
 describe('FailoverStatusSource', () => {
   const onAvailable = vi.fn();
+  const onActive = vi.fn();
   let first: FakeSource;
   let second: FakeSource;
   let source: FailoverStatusSource;
@@ -42,9 +46,9 @@ describe('FailoverStatusSource', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.resetAllMocks();
-    first = new FakeSource();
-    second = new FakeSource();
-    source = new FailoverStatusSource([first, second], { graceMs: GRACE_MS }, mockLog);
+    first = new FakeSource('first');
+    second = new FakeSource('second');
+    source = new FailoverStatusSource([first, second], { graceMs: GRACE_MS }, mockLog, onActive);
   });
 
   afterEach(async () => {
@@ -169,6 +173,17 @@ describe('FailoverStatusSource', () => {
       expect(onAvailable).toHaveBeenLastCalledWith(true);
     });
 
+    it('says which source is in use as it changes, and that none is during the grace period', async () => {
+      await source.start(onAvailable);
+      expect(onActive.mock.calls).toEqual([['first']]);
+
+      first.setAvailable(false);
+      await vi.advanceTimersByTimeAsync(GRACE_MS);
+      first.setAvailable(true);
+
+      expect(onActive.mock.calls).toEqual([['first'], [undefined], ['second'], ['first']]);
+    });
+
     it('can fail over again after switching back', async () => {
       await source.start(onAvailable);
       first.setAvailable(false);
@@ -183,10 +198,10 @@ describe('FailoverStatusSource', () => {
   });
 
   it('falls through to a third source when the first two are down at start', async () => {
-    const third = new FakeSource();
+    const third = new FakeSource('third');
     first.availableAtStart = false;
     second.availableAtStart = false;
-    source = new FailoverStatusSource([first, second, third], { graceMs: GRACE_MS }, mockLog);
+    source = new FailoverStatusSource([first, second, third], { graceMs: GRACE_MS }, mockLog, onActive);
 
     await source.start(onAvailable);
     const listener = newListener();

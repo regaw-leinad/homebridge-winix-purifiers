@@ -7,6 +7,7 @@ export interface StatusListener {
 }
 
 export interface StatusSource {
+  readonly name: string;
   start(onAvailable: (available: boolean) => void): Promise<void>;
   stop(): Promise<void>;
   /** Resolves once the first reading has arrived or been given up on. */

@@ -31,6 +31,12 @@ export const DEFAULT_POLLING_SETTINGS: PollingSettings = {
   rateLimitMarginMs: 30 * 1000,
 };
 
+/** What the limit leaves over for reads after a command once the regular polls are counted. */
+export function earlyReadsPerWindow(settings: PollingSettings): number {
+  const regular = Math.ceil(settings.windowMs / settings.intervalMs);
+  return Math.max(0, settings.requestsPerWindow - regular);
+}
+
 export function pollingSettings(config: WinixPlatformConfig, log: Pick<Logger, 'info'>): PollingSettings {
   const configuredSeconds = config.pollIntervalSeconds ?? MIN_POLL_INTERVAL_SECONDS;
   const effectiveSeconds = Math.max(configuredSeconds, MIN_POLL_INTERVAL_SECONDS);

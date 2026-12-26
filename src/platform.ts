@@ -27,6 +27,7 @@ import { LiveStatusSource } from './status/live-status-source';
 import { liveSettings } from './status/live-settings';
 import { DEFAULT_FAILOVER_SETTINGS, FailoverStatusSource } from './status/failover-status-source';
 import { loadInstallId } from './status/install-id';
+import { UpdateMode } from './status/update-mode';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
 const CATALOG_FILE_NAME = 'model-catalog.json';
@@ -115,15 +116,17 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   }
 
   private async createStatusSource(): Promise<StatusSource> {
-    const polling = new PollingStatusSource(this.client, pollingSettings(this.config, this.log));
+    const settings = pollingSettings(this.config, this.log);
+    const polling = new PollingStatusSource(this.client, settings);
     if (this.config.liveUpdates === false) {
       return polling;
     }
+    const updates = new UpdateMode(this.log, settings.intervalMs / 1000);
 
     const installIdPath = path.join(this.api.user.storagePath(), STORAGE_DIRECTORY_NAME, INSTALL_ID_FILE_NAME);
     const stream = new WinixEventStream(this.winix, { clientInstanceId: await loadInstallId(installIdPath) });
     const live = new LiveStatusSource(stream, this.client, liveSettings(this.config, this.log), this.log);
-    return new FailoverStatusSource([live, polling], DEFAULT_FAILOVER_SETTINGS, this.log);
+    return new FailoverStatusSource([live, polling], DEFAULT_FAILOVER_SETTINGS, this.log, mode => updates.changed(mode));
   }
 
   async discoverDevices(): Promise<void> {
