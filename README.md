@@ -80,7 +80,7 @@ This is usually the one-session limit. Use a [separate Winix account](#getting-s
 <details>
 <summary><b>A purifier shows No Response</b></summary>
 
-Winix reports it isn't connected, usually because it's unplugged or off Wi-Fi. Check it in the Winix app.
+Winix reports it isn't connected. The Homebridge log says which kind: "Wi-Fi was turned off at the purifier" means the purifier closed the connection itself, which is what its Wi-Fi button does, so press that button again. "Lost its connection to Winix" means it went silent, usually because it's unplugged or the network dropped.
 
 </details>
 

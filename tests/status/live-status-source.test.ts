@@ -19,7 +19,8 @@ const attributes = (deviceId: string, apiNo: string, values: Record<string, stri
 });
 const status = (deviceId: string, values: Record<string, string> = { A02: '1', A03: '01', A04: '01', A21: '100', S14: '80' }) =>
   attributes(deviceId, WinixEventApi.Status, values);
-const presence = (deviceId: string, connected: boolean): WinixEvent => ({ type: 'presence', deviceId, connected });
+const presence = (deviceId: string, connected: boolean, disconnectReason?: string): WinixEvent =>
+  ({ type: 'presence', deviceId, connected, disconnectReason });
 
 const newListener = () => ({ status: vi.fn(), reachable: vi.fn() }) satisfies StatusListener;
 
@@ -228,6 +229,30 @@ describe('LiveStatusSource', () => {
 
       stream.emit('event', presence('dev-1', true));
       expect(listener.reachable).toHaveBeenLastCalledWith(true);
+    });
+
+    // What a C545 sent each time its Wi-Fi button was pressed.
+    it('says in the log when a purifier had its Wi-Fi turned off', async () => {
+      await source.start(onAvailable);
+      await watchAnswered('dev-1');
+
+      stream.emit('event', presence('dev-1', false, 'CLIENT_INITIATED_DISCONNECT'));
+
+      expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('Wi-Fi was turned off at the purifier'));
+    });
+
+    it('says in the log when a purifier lost its connection, and when it is back', async () => {
+      await source.start(onAvailable);
+      await watchAnswered('dev-1');
+
+      stream.emit('event', presence('dev-1', false, 'MQTT_KEEP_ALIVE_TIMEOUT'));
+      stream.emit('event', presence('dev-1', false, 'MQTT_KEEP_ALIVE_TIMEOUT'));
+      stream.emit('event', presence('dev-1', true));
+
+      const lost = mockLog.warn.mock.calls.filter((call: string[]) => call[0].includes('lost its connection to Winix'));
+      expect(lost).toHaveLength(1);
+      expect(lost[0][0]).toContain('MQTT_KEEP_ALIVE_TIMEOUT');
+      expect(mockLog.info).toHaveBeenCalledWith(expect.stringContaining('reconnected to Winix'));
     });
   });
 

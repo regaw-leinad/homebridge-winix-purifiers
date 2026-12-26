@@ -4,6 +4,9 @@ import { LiveSettings } from './live-settings';
 import { clearTimer } from './timers';
 import { StatusListener } from './status-source';
 
+// Winix's reason when the purifier closed its own connection, as its Wi-Fi button does.
+const CLOSED_BY_PURIFIER = 'CLIENT_INITIATED_DISCONNECT';
+
 export interface StatusRequester {
   requestDeviceStatus(deviceId: string): Promise<void>;
 }
@@ -57,6 +60,7 @@ export class LiveDevice {
   handle(event: WinixEvent): void {
     if (event.type === 'presence') {
       this.log.debug('live:presence', event.connected ? 'connected' : `disconnected (${event.disconnectReason})`);
+      this.logPresence(event.connected, event.disconnectReason);
       this.offline = !event.connected;
       this.listener.reachable(event.connected);
       return;
@@ -75,6 +79,21 @@ export class LiveDevice {
       return;
     }
     this.settleReply();
+  }
+
+  private logPresence(connected: boolean, reason?: string): void {
+    if (connected === !this.offline) {
+      return;
+    }
+    if (connected) {
+      this.log.info('reconnected to Winix');
+      return;
+    }
+    if (reason === CLOSED_BY_PURIFIER) {
+      this.log.warn('Wi-Fi was turned off at the purifier. Press its Wi-Fi button to bring it back');
+      return;
+    }
+    this.log.warn(`lost its connection to Winix (${reason ?? 'offline'})`);
   }
 
   private scheduleReport(): void {
