@@ -6,7 +6,7 @@ import { StatusListener } from '../../src/status/status-source';
 
 const mockLog = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
 
-const INTERVAL_MS = 30000;
+const INTERVAL_MS = DEFAULT_POLLING_SETTINGS.intervalMs;
 
 const mockStatus: DeviceStatus = {
   power: Power.On,

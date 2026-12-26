@@ -1,6 +1,6 @@
 import { DeviceStatus, NoDataError, RateLimitError, UpstreamUnavailableError, WinixClient } from 'winix-api';
 import { DeviceLogger } from '../logger';
-import { PollingSettings } from './polling-settings';
+import { earlyReadsPerWindow, PollingSettings } from './polling-settings';
 import { RequestWindow } from './request-window';
 import { StatusListener } from './status-source';
 
@@ -12,6 +12,8 @@ export class DevicePoller {
   private consecutiveFailures = 0;
   private rateLimitedUntil = 0;
   private readonly statusWindow: RequestWindow;
+  private readonly earlyReads: RequestWindow;
+  private earlyReadPending = false;
 
   constructor(
     private readonly deviceId: string,
@@ -21,6 +23,7 @@ export class DevicePoller {
     private readonly log: DeviceLogger,
   ) {
     this.statusWindow = new RequestWindow(settings.requestsPerWindow, settings.windowMs);
+    this.earlyReads = new RequestWindow(earlyReadsPerWindow(settings), settings.windowMs);
   }
 
   async initialFetch(): Promise<void> {
@@ -45,7 +48,13 @@ export class DevicePoller {
     this.schedule(delay);
   }
 
+  /** Without room for an early read, the next regular poll stands. */
   refresh(): void {
+    if (this.earlyReadPending || this.rateLimitRemainingMs() > 0 || this.earlyReads.waitMs() > 0) {
+      return;
+    }
+    this.earlyReads.record();
+    this.earlyReadPending = true;
     this.schedule(this.settings.refreshDelayMs);
   }
 
@@ -105,6 +114,7 @@ export class DevicePoller {
   }
 
   private async poll(): Promise<void> {
+    this.earlyReadPending = false;
     try {
       this.log.debug('poller:poll()');
       await this.fetch();
@@ -112,7 +122,8 @@ export class DevicePoller {
       this.schedule(this.retryDelayMs(e));
       return;
     }
-    this.schedule(this.settings.intervalMs);
+    // A read asked for while this one was in flight still gets its turn.
+    this.schedule(this.earlyReadPending ? this.settings.refreshDelayMs : this.settings.intervalMs);
   }
 
   private retryDelayMs(e: unknown): number {

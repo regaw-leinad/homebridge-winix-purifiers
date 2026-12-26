@@ -36,4 +36,8 @@ describe('RequestWindow', () => {
 
     expect(window.waitMs(300)).toBe(800);
   });
+
+  it('should never let one through when there is no room at all', () => {
+    expect(new RequestWindow(0, 1000).waitMs(0)).toBe(Infinity);
+  });
 });
