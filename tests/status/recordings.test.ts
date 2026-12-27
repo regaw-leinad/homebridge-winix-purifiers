@@ -53,6 +53,7 @@ describe('recorded purifier messages', () => {
   const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
   const requester = { requestDeviceStatus: vi.fn() };
   const listener = { status: vi.fn(), reachable: vi.fn() } satisfies StatusListener;
+  const sightings = { unknown: vi.fn(), unregistered: vi.fn() };
   let stream: FakeStream;
   let source: LiveStatusSource;
 
@@ -61,7 +62,7 @@ describe('recorded purifier messages', () => {
     vi.resetAllMocks();
     requester.requestDeviceStatus.mockResolvedValue(undefined);
     stream = new FakeStream();
-    source = new LiveStatusSource(stream, requester, DEFAULT_LIVE_SETTINGS, log);
+    source = new LiveStatusSource(stream, requester, DEFAULT_LIVE_SETTINGS, log, sightings);
     await source.start(vi.fn());
     const watching = source.watch(DEVICE, listener, log);
     await vi.advanceTimersByTimeAsync(0);
@@ -154,5 +155,7 @@ describe('recorded purifier messages', () => {
     expect(listener.reachable).not.toHaveBeenCalled();
     expect(listener.status).not.toHaveBeenCalled();
     expect(log.error).not.toHaveBeenCalled();
+    expect(sightings.unregistered).toHaveBeenCalledWith(DEVICE);
+    expect(new Set(sightings.unknown.mock.calls.flat())).toEqual(new Set(['A1B2C3D4E5F6_repaired']));
   });
 });

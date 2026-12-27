@@ -33,6 +33,7 @@ export class LiveDevice {
     private readonly listener: StatusListener,
     private readonly log: DeviceLogger,
     private readonly onMissedReply: () => void,
+    private readonly onUnregistered: () => void,
   ) {
   }
 
@@ -137,13 +138,22 @@ export class LiveDevice {
       return;
     }
     const err = e as Error;
-    if (err.message === NOT_CONNECTED || err.message === NOT_REGISTERED) {
-      this.logPresence(false);
-      this.offline = true;
-      this.listener.reachable(false);
+    if (err.message === NOT_CONNECTED) {
+      this.wentOffline();
+      return;
+    }
+    if (err.message === NOT_REGISTERED) {
+      this.wentOffline();
+      this.onUnregistered();
       return;
     }
     this.log.debug(`live:ask() ${err.constructor?.name ?? 'Error'}: ${err.message}`);
+  }
+
+  private wentOffline(): void {
+    this.logPresence(false);
+    this.offline = true;
+    this.listener.reachable(false);
   }
 
   private waitForReply(): Promise<void> {

@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { API } from 'homebridge';
+import type { API, PlatformAccessory } from 'homebridge';
 import { WinixDevice } from 'winix-api';
 import { WinixPlatformConfig } from '../src/config';
 import { WinixPurifierPlatform } from '../src/platform';
@@ -27,12 +27,13 @@ vi.mock('../src/winix', async original => ({
 
 const { NotConfiguredError, RejectedLoginError } = await import('../src/winix');
 
-const purifier = (deviceId: string): WinixDevice => ({
-  deviceId, deviceAlias: deviceId, modelId: 'C545', modelName: 'C545', mcuVer: '1', wifiVer: '1',
+const purifier = (deviceId: string, mac: string): WinixDevice => ({
+  deviceId, mac, deviceAlias: deviceId, modelId: 'C545', modelName: 'C545', mcuVer: '1', wifiVer: '1',
 } as WinixDevice);
 
-const BEDROOM = purifier('bedroom');
-const OFFICE = purifier('office');
+const BEDROOM = purifier('bedroom', 'MAC-BEDROOM');
+const OFFICE = purifier('office', 'MAC-OFFICE');
+const HOUR_MS = 60 * 60_000;
 const FIRST_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 30 * 60_000;
 
@@ -42,6 +43,7 @@ describe('WinixPurifierPlatform', () => {
   let platform: WinixPurifierPlatform;
   let registered: string[];
   let removed: string[];
+  let accessories: PlatformAccessory[];
 
   beforeAll(async () => {
     newApi().user.setStoragePath(await mkdtemp(path.join(tmpdir(), 'winix-platform-')));
@@ -60,8 +62,11 @@ describe('WinixPurifierPlatform', () => {
     const gone: string[] = [];
     registered = added;
     removed = gone;
+    const kept: PlatformAccessory[] = [];
+    accessories = kept;
     vi.spyOn(api, 'registerPlatformAccessories').mockImplementation((_plugin, _platform, accessories) => {
       added.push(...accessories.map(a => a.context.device.deviceId));
+      kept.push(...accessories);
     });
     vi.spyOn(api, 'unregisterPlatformAccessories').mockImplementation((_plugin, _platform, accessories) => {
       gone.push(...accessories.map(a => a.context.device.deviceId));
@@ -181,15 +186,121 @@ describe('WinixPurifierPlatform', () => {
       expect(errors()).toEqual([expect.stringContaining('No Winix devices found')]);
     });
 
-    it('removes a purifier that is gone while others remain', async () => {
+    it('keeps a purifier that one list leaves out', async () => {
       await platform.onFinishLaunching();
       winix.getDevices.mockResolvedValue([BEDROOM]);
 
       await platform.discoverDevices();
 
+      expect(removed).toEqual([]);
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('C545-office is not on the Winix account anymore'));
+    });
+
+    it('removes a purifier only after it stayed off the list for a day', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM]);
+
+      await vi.advanceTimersByTimeAsync(24 * HOUR_MS);
+      expect(removed).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(HOUR_MS);
       expect(removed).toEqual(['office']);
     });
 
+    it('does not remove a purifier for many short lists in a short time', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM]);
+
+      for (let list = 0; list < 10; list++) {
+        await platform.discoverDevices();
+      }
+
+      expect(removed).toEqual([]);
+    });
+
+    it('starts over when the purifier is listed again in between', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM]);
+      await vi.advanceTimersByTimeAsync(20 * HOUR_MS);
+
+      winix.getDevices.mockResolvedValue([BEDROOM, OFFICE]);
+      await vi.advanceTimersByTimeAsync(HOUR_MS);
+      winix.getDevices.mockResolvedValue([BEDROOM]);
+      await vi.advanceTimersByTimeAsync(20 * HOUR_MS);
+
+      expect(removed).toEqual([]);
+      expect(log.info).toHaveBeenCalledWith('C545-office is back on the Winix account');
+    });
+
+    it('does not count an empty list against a purifier', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([]);
+
+      await vi.advanceTimersByTimeAsync(30 * HOUR_MS);
+
+      expect(removed).toEqual([]);
+    });
+
+    it('adds a purifier that is new while keeping one that is missing', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM, purifier('kitchen', 'MAC-KITCHEN')]);
+
+      await platform.discoverDevices();
+
+      expect(registered).toEqual(['bedroom', 'office', 'kitchen']);
+      expect(removed).toEqual([]);
+    });
+  });
+
+  describe('when a purifier is paired again under a new device ID', () => {
+    const REPAIRED = { ...purifier('office-repaired', 'MAC-OFFICE'), deviceAlias: 'Office' };
+
+    it('keeps its accessory', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM, REPAIRED]);
+
+      await platform.discoverDevices();
+
+      expect(registered).toEqual(['bedroom', 'office']);
+      expect(removed).toEqual([]);
+      expect(accessories.map(accessory => accessory.context.device.deviceId)).toEqual(['bedroom', 'office-repaired']);
+    });
+
+    it('keeps it through later lists', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM, REPAIRED]);
+
+      await vi.advanceTimersByTimeAsync(30 * HOUR_MS);
+
+      expect(registered).toEqual(['bedroom', 'office']);
+      expect(removed).toEqual([]);
+    });
+
+    it('leaves the accessory of a purifier that is still listed alone', async () => {
+      await platform.onFinishLaunching();
+      winix.getDevices.mockResolvedValue([BEDROOM, OFFICE, REPAIRED]);
+
+      await platform.discoverDevices();
+
+      expect(registered).toEqual(['bedroom', 'office', 'office-repaired']);
+    });
+  });
+
+  describe('when an accessory from an earlier run is not on the list at startup', () => {
+    it('keeps it', async () => {
+      const cached = new api.platformAccessory('Kitchen', api.hap.uuid.generate('kitchen'));
+      cached.context.device = purifier('kitchen', 'MAC-KITCHEN');
+      platform.configureAccessory(cached);
+
+      await platform.onFinishLaunching();
+
+      expect(removed).toEqual([]);
+      expect(registered).toEqual(['bedroom', 'office']);
+      expect(cached.context.missing).toMatchObject({ lists: 1 });
+    });
+  });
+
+  describe('when a later device list fails', () => {
     it('keeps every accessory when the device list fails', async () => {
       await platform.onFinishLaunching();
       winix.getDevices.mockRejectedValue(new Error('HTTP 503'));
