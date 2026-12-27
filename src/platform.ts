@@ -11,6 +11,7 @@ import {
 } from 'homebridge';
 import { NotConfiguredError, STORAGE_DIRECTORY_NAME, UnauthenticatedError, WinixHandler } from './winix';
 import { ModelCatalog } from './catalog';
+import { isPurifier } from './purifiers';
 import path from 'node:path';
 import { ENCRYPTION_KEY, PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { DeviceOverride, WinixPlatformConfig } from './config';
@@ -49,6 +50,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   private readonly accessories: Map<string, PlatformAccessory<DeviceContext>>;
   private readonly handlers: Map<string, WinixPurifierAccessory>;
   private readonly deviceOverrides: Map<string, DeviceOverride>;
+  private readonly skipped = new Set<string>();
   client!: WinixClient;
   private statusSource!: StatusSource;
   readonly catalog: ModelCatalog;
@@ -145,6 +147,12 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
       this.log.error('error getting devices:', e.message);
       return;
     }
+
+    for (const device of devices.filter(device => !isPurifier(device) && !this.skipped.has(device.deviceId))) {
+      this.skipped.add(device.deviceId);
+      this.log.info(`Skipping ${device.deviceAlias}: a ${device.modelName} is not an air purifier`);
+    }
+    devices = devices.filter(isPurifier);
 
     if (devices.length === 0) {
       this.log.error('No Winix devices found. Please add devices to your Winix account.');
