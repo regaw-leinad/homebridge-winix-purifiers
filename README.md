@@ -22,6 +22,8 @@
 - **Automatic discovery.** Every purifier on the Winix account is added, and ones you add later are picked up too.
 - **Accurate status.** A purifier that is unplugged or off Wi-Fi shows as No Response, not as its last state.
 
+Working well for you? A star helps other Winix owners find it.
+
 ## Getting started
 
 > [!IMPORTANT]
