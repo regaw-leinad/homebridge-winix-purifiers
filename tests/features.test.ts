@@ -7,6 +7,7 @@ import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
 import { WinixModelGroup } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
 import { ModelCatalog } from '../src/catalog';
+import { fanSpeeds } from '../src/fan-speeds';
 import { axios, FakeWinix, hap, newAccessory, setupAccessory, SetupOptions } from './harness';
 import catalogFixture from './fixtures/winix-catalog.json';
 import configSchema from '../config.schema.json';
@@ -35,7 +36,7 @@ const EVERYTHING = {
 // A real status with the two attributes no purifier we have reports.
 const XQ = { ...C710, A09: '1', A10: '0' };
 
-const { AirQuality, Brightness, FilterLifeLevel, On, PM10Density, PM2_5Density } = hap.Characteristic;
+const { AirQuality, Brightness, FilterLifeLevel, On, PM10Density, PM2_5Density, RotationSpeed } = hap.Characteristic;
 const TILES: Record<string, [WithUUID<typeof Service>, string]> = {
   airQuality: [hap.Service.AirQualitySensor, 'air-quality-sensor'],
   plasmawave: [hap.Service.Switch, 'switch-plasmawave'],
@@ -133,6 +134,18 @@ describe('features from what the purifier reports', () => {
       expect(!!tile(accessory, 'pollutionLamp')).toBe(listed('A09'));
       expect(!!tile(accessory, 'uv')).toBe(listed('A10'));
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(listed('S04'));
+    });
+
+    it('has a Sleep switch only if it has Sleep, and its fastest speed at the top of the slider', async () => {
+      const airflow = (model.attributes.A04 ?? '').split('/').map(label => label.split(':')[0]);
+      const speeds = fanSpeeds(airflow);
+      const { accessory, hapWrite } = await start(statusFor(model), { modelId });
+
+      expect(!!tile(accessory, 'sleepSwitch')).toBe(speeds.hasSleep);
+
+      await hapWrite(accessory.getService(hap.Service.AirPurifier)!.getCharacteristic(RotationSpeed), 100);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(winix.controlRequests()).toEqual([`A04:${speeds.speeds.at(-1)}`]);
     });
 
     it('reports PM10 only when it sends a measurement', async () => {
