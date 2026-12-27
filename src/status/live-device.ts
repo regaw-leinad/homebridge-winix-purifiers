@@ -6,6 +6,8 @@ import { StatusListener } from './status-source';
 
 // Winix's reason when the purifier closed its own connection, as its Wi-Fi button does.
 const CLOSED_BY_PURIFIER = 'CLIENT_INITIATED_DISCONNECT';
+// What Winix answers a status request with once it has marked the purifier offline.
+const NOT_CONNECTED = 'device not connected';
 
 export interface StatusRequester {
   requestDeviceStatus(deviceId: string): Promise<void>;
@@ -20,6 +22,7 @@ export class LiveDevice {
   private missedReplies = 0;
   private offline = false;
   private rateLimitedUntil = 0;
+  private lateReportsUntil = 0;
 
   constructor(
     private readonly deviceId: string,
@@ -62,11 +65,15 @@ export class LiveDevice {
       this.log.debug('live:presence', event.connected ? 'connected' : `disconnected (${event.disconnectReason})`);
       this.logPresence(event.connected, event.disconnectReason);
       this.offline = !event.connected;
+      this.lateReportsUntil = event.connected ? 0 : Date.now() + this.settings.lateReportWindowMs;
       this.listener.reachable(event.connected);
       return;
     }
 
     if (event.apiNo !== WinixEventApi.Status && event.apiNo !== WinixEventApi.Sensors) {
+      return;
+    }
+    if (Date.now() < this.lateReportsUntil) {
       return;
     }
 
@@ -128,6 +135,12 @@ export class LiveDevice {
       return;
     }
     const err = e as Error;
+    if (err.message === NOT_CONNECTED) {
+      this.logPresence(false);
+      this.offline = true;
+      this.listener.reachable(false);
+      return;
+    }
     this.log.debug(`live:ask() ${err.constructor?.name ?? 'Error'}: ${err.message}`);
   }
 

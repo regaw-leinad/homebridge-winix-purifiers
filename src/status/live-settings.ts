@@ -9,6 +9,7 @@ export interface LiveSettings {
   reconnectMinMs: number;
   reconnectMaxMs: number;
   rateLimitPauseMs: number;
+  lateReportWindowMs: number;
 }
 
 const DEFAULT_REPORT_INTERVAL_SECONDS = 300;
@@ -23,6 +24,8 @@ export const DEFAULT_LIVE_SETTINGS: LiveSettings = {
   reconnectMaxMs: 5 * 60 * 1000,
   // Used when Winix sends no Retry-After.
   rateLimitPauseMs: 10 * 60 * 1000,
+  // A reading sent just before a purifier drops off can arrive after Winix says it left.
+  lateReportWindowMs: 10 * 1000,
 };
 
 export function liveSettings(config: WinixPlatformConfig, log: Pick<Logger, 'info'>): LiveSettings {

@@ -7,7 +7,7 @@ import { StatusListener } from '../../src/status/status-source';
 
 const mockLog = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any;
 
-const { reportIntervalMs, replyTimeoutMs, refreshDelayMs, reconnectMinMs } = DEFAULT_LIVE_SETTINGS;
+const { reportIntervalMs, replyTimeoutMs, refreshDelayMs, reconnectMinMs, lateReportWindowMs } = DEFAULT_LIVE_SETTINGS;
 
 class FakeStream extends EventEmitter {
   connect = vi.fn(async () => undefined);
@@ -231,6 +231,28 @@ describe('LiveStatusSource', () => {
       expect(listener.reachable).toHaveBeenLastCalledWith(true);
     });
 
+    it('drops a reading that lands just after the purifier went offline', async () => {
+      await source.start(onAvailable);
+      const listener = await watchAnswered('dev-1');
+
+      stream.emit('event', presence('dev-1', false, 'CLIENT_INITIATED_DISCONNECT'));
+      stream.emit('event', attributes('dev-1', WinixEventApi.Sensors, { S14: '219' }));
+
+      expect(listener.status).not.toHaveBeenCalled();
+      expect(listener.reachable).toHaveBeenLastCalledWith(false);
+    });
+
+    it('takes a reading well after the purifier went offline as it being back', async () => {
+      await source.start(onAvailable);
+      const listener = await watchAnswered('dev-1');
+
+      stream.emit('event', presence('dev-1', false, 'CLIENT_INITIATED_DISCONNECT'));
+      await vi.advanceTimersByTimeAsync(lateReportWindowMs);
+      stream.emit('event', status('dev-1'));
+
+      expect(listener.status).toHaveBeenCalledTimes(1);
+    });
+
     // What a C545 sent each time its Wi-Fi button was pressed.
     it('says in the log when a purifier had its Wi-Fi turned off', async () => {
       await source.start(onAvailable);
@@ -332,6 +354,18 @@ describe('LiveStatusSource', () => {
       await vi.advanceTimersByTimeAsync(reportIntervalMs * 3 + replyTimeoutMs);
 
       expect(listener.reachable).not.toHaveBeenCalled();
+    });
+
+    it('reports a purifier unreachable when Winix refuses the request as not connected', async () => {
+      await source.start(onAvailable);
+      const listener = await watchAnswered('dev-1');
+      requester.requestDeviceStatus.mockRejectedValue(new Error('device not connected'));
+
+      await vi.advanceTimersByTimeAsync(reportIntervalMs);
+
+      expect(listener.reachable).toHaveBeenLastCalledWith(false);
+      expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('lost its connection to Winix'));
+      expect(onAvailable).not.toHaveBeenCalledWith(false);
     });
   });
 
