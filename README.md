@@ -12,6 +12,7 @@
   <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://img.shields.io/badge/homebridge-verified-blueviolet?style=for-the-badge&logo=homebridge" alt="Verified by Homebridge"></a>
   <a href="https://www.npmjs.com/package/homebridge-winix-purifiers"><img src="https://img.shields.io/npm/v/homebridge-winix-purifiers?style=for-the-badge&label=npm&logo=npm" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/homebridge-winix-purifiers"><img src="https://img.shields.io/npm/dt/homebridge-winix-purifiers?style=for-the-badge&logo=icloud" alt="npm downloads"></a>
+  <a href="https://github.com/regaw-leinad/homebridge-winix-purifiers"><img src="https://img.shields.io/github/stars/regaw-leinad/homebridge-winix-purifiers?style=for-the-badge&logo=github" alt="GitHub stars"></a>
 </p>
 
 - **Live updates.** Changes made on the purifier or in the Winix app show up in the Home app right away.
@@ -22,7 +23,7 @@
 - **Automatic discovery.** Every purifier on the Winix account is added, and ones you add later are picked up too.
 - **Accurate status.** A purifier that is unplugged or off Wi-Fi shows as No Response, not as its last state.
 
-Working well for you? A star helps other Winix owners find it.
+Working well for you? [A star on GitHub](https://github.com/regaw-leinad/homebridge-winix-purifiers) helps other Winix owners find it.
 
 ## Getting started
 
