@@ -15,7 +15,7 @@
 </p>
 
 - **Live updates.** Changes made on the purifier or in the Winix app show up in the Home app right away.
-- **No rate limit errors.** Status arrives over a live connection, not through the requests Winix limits.
+- **No rate limit errors (429).** Status arrives over a live connection, not through the requests Winix limits.
 - **Scenes and automations that just work.** Set several things on a purifier at once and all of them take effect.
 - **Commands that stick.** Each change is checked on the purifier and sent again if it didn't take.
 - **Any Wi-Fi Winix purifier.** Each one gets tiles for the features it has, with no supported-model list to wait on.
