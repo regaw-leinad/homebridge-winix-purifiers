@@ -8,6 +8,8 @@ import { StatusListener } from './status-source';
 const CLOSED_BY_PURIFIER = 'CLIENT_INITIATED_DISCONNECT';
 // What Winix answers a status request with once it has marked the purifier offline.
 const NOT_CONNECTED = 'device not connected';
+// What it answers once the purifier has been removed from the account.
+const NOT_REGISTERED = 'device not registered';
 
 export interface StatusRequester {
   requestDeviceStatus(deviceId: string): Promise<void>;
@@ -135,7 +137,7 @@ export class LiveDevice {
       return;
     }
     const err = e as Error;
-    if (err.message === NOT_CONNECTED) {
+    if (err.message === NOT_CONNECTED || err.message === NOT_REGISTERED) {
       this.logPresence(false);
       this.offline = true;
       this.listener.reachable(false);

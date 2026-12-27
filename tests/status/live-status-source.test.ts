@@ -367,6 +367,17 @@ describe('LiveStatusSource', () => {
       expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('lost its connection to Winix'));
       expect(onAvailable).not.toHaveBeenCalledWith(false);
     });
+
+    // What Winix answered for a C545 after it was removed from the account.
+    it('reports a purifier unreachable when Winix refuses the request as not registered', async () => {
+      await source.start(onAvailable);
+      const listener = await watchAnswered('dev-1');
+      requester.requestDeviceStatus.mockRejectedValue(new Error('device not registered'));
+
+      await vi.advanceTimersByTimeAsync(reportIntervalMs);
+
+      expect(listener.reachable).toHaveBeenLastCalledWith(false);
+    });
   });
 
   describe('purifiers that stop answering', () => {
