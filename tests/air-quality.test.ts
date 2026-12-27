@@ -19,12 +19,17 @@ describe('pm10Density', () => {
 const FOUR_LEVELS = ['01', '02', '03', '04'];
 
 describe('airQualityLevel', () => {
-  it('uses the gas sensor when the purifier reports one', () => {
+  it('uses AQI over the gas sensor, as the purifier\'s light does', () => {
     const status = { attributes: { S07: '2.5', A05: '01' }, airQuality: AirQuality.Poor, aqi: '01' };
+    expect(airQualityLevel(status, FOUR_LEVELS)).toBe(AirQualityLevel.Good);
+  });
+
+  it('uses the gas sensor when the purifier reports no AQI', () => {
+    const status = { attributes: { S07: '2.5' }, airQuality: AirQuality.Poor };
     expect(airQualityLevel(status, FOUR_LEVELS)).toBe(AirQualityLevel.Poor);
   });
 
-  it('uses AQI when there is no gas sensor', () => {
+  it('names AQI by the model\'s number of levels', () => {
     const status = { attributes: { A05: '03' }, aqi: '03' };
     expect(airQualityLevel(status, FOUR_LEVELS)).toBe(AirQualityLevel.Inferior);
     expect(airQualityLevel(status, ['01', '02', '03'])).toBe(AirQualityLevel.Poor);
