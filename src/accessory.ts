@@ -10,6 +10,7 @@ import { DeviceLogger } from './logger';
 import { Device } from './device';
 import { SettingsHold } from './control/settings-hold';
 import { debounce } from './debounce';
+import { fanSpeeds, FanSpeeds } from './fan-speeds';
 import { StatusSource } from './status/status-source';
 
 const DEFAULT_FILTER_LIFE_MONTHS = 9;
@@ -257,7 +258,7 @@ export class WinixPurifierAccessory {
     );
 
     this.sleepSwitch = this.syncService(
-      !!config.exposeSleepSwitch,
+      !!config.exposeSleepSwitch && this.fanSpeeds.hasSleep,
       this.ServiceType.Switch, 'switch-sleep', override?.nameSleepSwitch ?? 'Sleep',
       service => characteristics.get(service, this.Characteristic.On)
         .onGet(this.getSleepSwitchState.bind(this))
@@ -707,19 +708,12 @@ export class WinixPurifierAccessory {
     }
   }
 
+  private get fanSpeeds(): FanSpeeds {
+    return fanSpeeds(this.platform.catalog.values(this.accessory.context.device.modelId, Attribute.Airflow));
+  }
+
   private toRotationSpeed(airflow: Airflow): CharacteristicValue {
-    switch (airflow) {
-      case Airflow.Sleep:
-        return 1;
-      case Airflow.Low:
-        return 25;
-      case Airflow.Medium:
-        return 50;
-      case Airflow.High:
-        return 75;
-      case Airflow.Turbo:
-        return 100;
-    }
+    return this.fanSpeeds.rotationSpeed(airflow);
   }
 
   private toAirflow(state: CharacteristicValue): Airflow | null {
@@ -727,25 +721,7 @@ export class WinixPurifierAccessory {
     if (state as number === 0) {
       return null;
     }
-
-    // Round to nearest 25
-    const nearestState: number = Math.round(state as number / 25) * 25;
-    this.log.debug(`accessory:toAirflow(${state}): ${nearestState}`);
-
-    switch (nearestState) {
-      case 0:
-        return Airflow.Sleep;
-      case 25:
-        return Airflow.Low;
-      case 50:
-        return Airflow.Medium;
-      case 75:
-        return Airflow.High;
-      case 100:
-        return Airflow.Turbo;
-    }
-
-    return nearestState > 100 ? Airflow.Turbo : Airflow.Sleep;
+    return this.fanSpeeds.airflow(state as number);
   }
 
   private toAirQuality(airQuality: AirQualityLevel | undefined): CharacteristicValue {
