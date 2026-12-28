@@ -1,4 +1,4 @@
-import { AirQuality, Attribute, DeviceStatus } from 'winix-api';
+import { AirQuality, DeviceStatus } from 'winix-api';
 
 export enum AirQualityLevel {
   Good = 'good',
@@ -32,18 +32,15 @@ export function pm10Density(raw: string | undefined): number | undefined {
 }
 
 /**
- * The purifier's air quality, from its gas sensor (S07) when it has one, else from its AQI (A05).
+ * The purifier's air quality, from the AQI (A05) its light shows, else from its gas sensor (S07).
  * aqiValues are the model's AQI values from Winix's catalog, best first.
  */
 export function airQualityLevel(
-  status: Pick<DeviceStatus, 'airQuality' | 'aqi' | 'attributes'>,
+  status: Pick<DeviceStatus, 'airQuality' | 'aqi'>,
   aqiValues?: string[],
 ): AirQualityLevel | undefined {
-  if (Attribute.AirQuality in status.attributes) {
-    return status.airQuality && LEVEL_BY_AIR_QUALITY[status.airQuality];
-  }
   if (status.aqi === undefined) {
-    return undefined;
+    return status.airQuality && LEVEL_BY_AIR_QUALITY[status.airQuality];
   }
 
   const scale = aqiValues && SCALE_BY_LEVEL_COUNT[aqiValues.length];

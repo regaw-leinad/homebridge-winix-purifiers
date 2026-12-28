@@ -143,13 +143,12 @@ describe('features from what the purifier reports', () => {
     });
 
     it('shows its best and worst air quality as Good and Poor', async () => {
-      const levels = (model.attributes.S07 ?? model.attributes.A05).split('/').map(label => label.split(':')[0]);
-      const code = listed('S07') ? 'S07' : 'A05';
+      const levels = model.attributes.A05.split('/').map(label => label.split(':')[0]);
 
-      const best = await start({ ...statusFor(model), [code]: levels[0] }, { modelId });
+      const best = await start({ ...statusFor(model), A05: levels[0] }, { modelId });
       expect(tile(best.accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.GOOD);
 
-      const worst = await start({ ...statusFor(model), [code]: levels[levels.length - 1] }, { modelId });
+      const worst = await start({ ...statusFor(model), A05: levels[levels.length - 1] }, { modelId });
       expect(tile(worst.accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.POOR);
     });
   });
@@ -213,9 +212,9 @@ describe('features from what the purifier reports', () => {
       expect(tile(accessory, 'airQuality')!.testCharacteristic(PM2_5Density)).toBe(false);
     });
 
-    it('reads air quality from the gas sensor, not AQI', async () => {
+    it('reads air quality from AQI, not the gas sensor', async () => {
       const { accessory } = await start({ ...C545, A05: '01', S07: '2.5' });
-      expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.POOR);
+      expect(tile(accessory, 'airQuality')!.getCharacteristic(AirQuality).value).toBe(AirQuality.GOOD);
     });
   });
 

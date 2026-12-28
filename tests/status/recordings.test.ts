@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Mode, parseWinixEvent } from 'winix-api';
+import { airQualityLevel, AirQualityLevel } from '../../src/air-quality';
 import { DEFAULT_LIVE_SETTINGS } from '../../src/status/live-settings';
 import { LiveStatusSource } from '../../src/status/live-status-source';
 import { StatusListener } from '../../src/status/status-source';
@@ -130,6 +131,15 @@ describe('recorded purifier messages', () => {
 
     expect(listener.reachable).toHaveBeenLastCalledWith(false);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('lost its connection to Winix (MQTT_KEEP_ALIVE_TIMEOUT)'));
+  });
+
+  // Bad air held by the sensor, then left to clear. The light went blue, yellow, red, yellow, blue.
+  it('reads the air quality the purifier\'s light showed', async () => {
+    await replay(recording('c545-air-quality-cycle'));
+
+    const levels = listener.status.mock.calls.map(([status]) => airQualityLevel(status, ['01', '02', '03']));
+    const { Good, Fair, Poor } = AirQualityLevel;
+    expect(levels).toEqual([Good, Fair, Poor, Poor, Fair, Fair, Fair, Good]);
   });
 
   // Paired again, a purifier reports under a new device ID and Winix forgets the old one.
