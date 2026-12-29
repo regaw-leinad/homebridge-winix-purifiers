@@ -25,6 +25,8 @@
 
 Working well for you? [A star on GitHub](https://github.com/regaw-leinad/homebridge-winix-purifiers) helps other Winix owners find it.
 
+Use Home Assistant too? The same thing is available there: [Winix Air Purifiers for Home Assistant](https://github.com/regaw-leinad/homeassistant-winix-purifiers).
+
 ## Getting started
 
 > [!IMPORTANT]
