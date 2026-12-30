@@ -126,6 +126,27 @@ describe('PersistentChildLock', () => {
     expect(purifier.locks).toBe(0);
   });
 
+  it('should keep an unlock made while the purifier is off', () => {
+    startAt(OFF_LOCKED);
+
+    report(OFF_UNLOCKED);
+    report(RUNNING_UNLOCKED);
+
+    expect(purifier.locks).toBe(0);
+  });
+
+  it('should keep a lock that was turned on and straight back off while the purifier is off', () => {
+    startAt(OFF_UNLOCKED);
+
+    lock.asked({ childLock: ChildLock.On });
+    report(OFF_LOCKED);
+    lock.asked({ childLock: ChildLock.Off });
+    report(OFF_UNLOCKED);
+    report(RUNNING_UNLOCKED);
+
+    expect(purifier.locks).toBe(0);
+  });
+
   it('should keep an unlock that was asked for', () => {
     startAt(RUNNING_LOCKED);
 

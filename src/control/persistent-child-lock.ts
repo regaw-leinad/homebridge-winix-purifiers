@@ -39,8 +39,8 @@ export const NO_PERSISTENT_LOCK: PersistentLock = {
 export class PersistentChildLock implements PersistentLock {
 
   private state: PersistentLockState | undefined;
-  /** Running and locked at the last report. An unlock only counts as meant from there. */
-  private wasRunningLocked = false;
+  /** The last report. A lock that goes off while the power stays as it was is an unlock someone meant. */
+  private last: { power: Power | undefined; locked: boolean } | undefined;
   /** The power state the lock was last put back in, so a purifier that won't take it is asked once per power change. */
   private tried: Power | undefined;
 
@@ -62,10 +62,9 @@ export class PersistentChildLock implements PersistentLock {
 
   reported(): void {
     const current = this.purifier.current();
-    const wasRunningLocked = this.wasRunningLocked;
-    const running = current?.power === Power.On;
+    const last = this.last;
     const locked = current?.childLock === ChildLock.On;
-    this.wasRunningLocked = running && locked;
+    this.last = current && { power: current.power, locked };
     if (!current) {
       return;
     }
@@ -75,7 +74,7 @@ export class PersistentChildLock implements PersistentLock {
       this.remember(true);
       return;
     }
-    if (!this.state || (running && wasRunningLocked)) {
+    if (!this.state || (last?.locked && last.power === current.power)) {
       this.remember(false);
       return;
     }
