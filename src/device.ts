@@ -109,7 +109,10 @@ export class Device implements Purifier {
 
   setReachable(reachable: boolean): void {
     this.reachable = reachable;
-    this.persistentLock.reported();
+    // Back in reach says nothing new about the lock. The next report does.
+    if (!reachable) {
+      this.persistentLock.reported();
+    }
   }
 
   stop(): void {
