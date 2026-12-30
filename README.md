@@ -50,9 +50,22 @@ The rest are optional and turned on in the plugin's settings. A tile is skipped 
 | Auto, Sleep | A switch for each mode, handy in scenes and automations |
 | Display light | Dimmable light for the purifier's display |
 | Child lock | Switch |
+| Persistent child lock | A setting, for purifiers with a child lock. Locks the purifier again when it clears its child lock by turning off |
 | Virtual child lock | Switch, for purifiers without a child lock |
 | Pollution lamp | Switch for the air quality indicator light |
 | UV | Switch |
+
+<details>
+<summary><b>How the persistent child lock works</b></summary>
+
+Some purifiers clear their child lock when they are turned off, so a locked purifier that an automation or the Winix app turns off comes back unlocked. With the setting on, the child lock is put back as soon as the purifier clears it.
+
+- It only puts back a lock that was on when the purifier turned off.
+- Unlocking still works. Turn the child lock off in the Home app or the Winix app, or hold the lock button on the purifier while it is running, and it stays unlocked.
+- A purifier that is off can still be turned on with its power button. It comes on locked.
+- On a purifier that keeps its child lock through turning off, the setting has nothing to do.
+
+</details>
 
 <details>
 <summary><b>How the virtual child lock works</b></summary>

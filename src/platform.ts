@@ -18,6 +18,7 @@ import { DeviceOverride, WinixPlatformConfig } from './config';
 import { WinixPurifierAccessory } from './accessory';
 import { WinixClient, WinixDevice, WinixEventStream } from 'winix-api';
 import { DeviceLogger } from './logger';
+import { PersistentLockState } from './control/persistent-child-lock';
 import { HoldState } from './control/settings-hold';
 import { assertError } from './errors';
 import { decrypt } from './encryption';
@@ -38,6 +39,7 @@ export interface DeviceContext extends UnknownContext {
   device: WinixDevice;
   attributes?: string[];
   hold?: HoldState;
+  persistentLock?: PersistentLockState;
 }
 
 export class WinixPurifierPlatform implements DynamicPlatformPlugin {

@@ -8,6 +8,9 @@ import { DeviceOverride, WinixPlatformConfig } from './config';
 import { CharacteristicManager } from './characteristic';
 import { DeviceLogger } from './logger';
 import { Device } from './device';
+import {
+  LockedPurifier, NO_PERSISTENT_LOCK, PersistentChildLock, PersistentLock, PersistentLockState,
+} from './control/persistent-child-lock';
 import { SettingsHold } from './control/settings-hold';
 import { debounce } from './debounce';
 import { fanSpeeds, FanSpeeds } from './fan-speeds';
@@ -70,7 +73,7 @@ export class WinixPurifierAccessory {
         accessory.context.hold = hold;
         this.platform.saveAccessory(accessory);
       },
-    }, this.log));
+    }, this.log), purifier => this.createPersistentLock(purifier));
     this.servicesInUse = new Set<Service>();
 
     const deviceSerial = override?.serialNumber ?? 'WNXAI00000000';
@@ -435,15 +438,22 @@ export class WinixPurifierAccessory {
   async setChildLock(state: CharacteristicValue): Promise<void> {
     const childLock = state ? ChildLock.On : ChildLock.Off;
     this.log.debug(`accessory:setChildLock(${state})`, childLock);
-
-    // Like the Winix app, the lock can't be changed while the purifier is off.
-    if (this.device.getState().power !== Power.On) {
-      // HomeKit applies the written value when this returns, so put the real one back after.
-      setTimeout(() => this.sendHomekitUpdate(), 0);
-      return;
-    }
-
     this.device.setChildLock(childLock);
+  }
+
+  private createPersistentLock(purifier: LockedPurifier): PersistentLock {
+    const { accessory } = this;
+    const save = (state: PersistentLockState | undefined) => {
+      accessory.context.persistentLock = state;
+      this.platform.saveAccessory(accessory);
+    };
+    if (!this.config.persistentChildLock) {
+      if (accessory.context.persistentLock) {
+        save(undefined);
+      }
+      return NO_PERSISTENT_LOCK;
+    }
+    return new PersistentChildLock(purifier, { load: () => accessory.context.persistentLock, save }, this.log);
   }
 
   getVirtualChildLock(): CharacteristicValue {

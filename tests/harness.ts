@@ -26,6 +26,8 @@ export class FakeWinix {
   failControl: Record<string, number> = {};
   /** How many more commands per attribute Winix accepts but the purifier does not apply. */
   dropControl: Record<string, number> = {};
+  /** A C710 reports its child lock off with the power, and takes it again while off. */
+  clearsChildLockWhenOff = false;
   failStatus = 0;
   requests: string[] = [];
 
@@ -55,6 +57,9 @@ export class FakeWinix {
       this.dropControl[attribute]--;
     } else {
       this.attributes[attribute] = value;
+      if (attribute === 'A02' && value === '0' && this.clearsChildLockWhenOff) {
+        this.attributes.A08 = '0';
+      }
     }
     return this.ok(config, { headers: SUCCESS, body: {} });
   };

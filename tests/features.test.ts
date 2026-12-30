@@ -708,15 +708,15 @@ describe('features from what the purifier reports', () => {
         expect(winix.controlRequests()).toEqual(['A08:1', 'A08:0']);
       });
 
-      it('sends nothing and stays unlocked while the purifier is off', async () => {
+      it('locks while the purifier is off, without turning it on', async () => {
         const { accessory, hapWrite } = await startC710({ ...C710, A02: '0' });
         const lock = tile(accessory, 'childLock')!.getCharacteristic(On);
 
         expect(await hapWrite(lock, true)).toBe(0);
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(10_000);
 
-        expect(lock.value).toBe(false);
-        expect(winix.controlRequests()).toEqual([]);
+        expect(lock.value).toBe(true);
+        expect(winix.controlRequests()).toEqual(['A08:1']);
       });
 
       it('goes back to unlocked when Winix rejects it', async () => {
@@ -729,6 +729,91 @@ describe('features from what the purifier reports', () => {
         await vi.advanceTimersByTimeAsync(10_000);
 
         expect(lock.value).toBe(false);
+      });
+    });
+
+    describe('persistent child lock', () => {
+      const LOCKED = { ...C710, A08: '1' };
+      const PERSISTENT = { ...EVERYTHING, persistentChildLock: true };
+      const power = (accessory: PlatformAccessory) =>
+        accessory.getService(hap.Service.AirPurifier)!.getCharacteristic(hap.Characteristic.Active);
+      const lock = (accessory: PlatformAccessory) => tile(accessory, 'childLock')!.getCharacteristic(On);
+      const lockRequests = () => winix.controlRequests().filter(request => request.startsWith('A08'));
+      const startLocked = async (config: SetupOptions['config'] = PERSISTENT, options: SetupOptions = {}) => {
+        winix.clearsChildLockWhenOff = true;
+        return startC710(LOCKED, { config, ...options });
+      };
+      const turn = async (s: Awaited<ReturnType<typeof startLocked>>, on: boolean) => {
+        expect(await s.hapWrite(power(s.accessory), on ? 1 : 0)).toBe(0);
+        await vi.advanceTimersByTimeAsync(20_000);
+      };
+
+      it('leaves the purifier unlocked after turning off unless it is switched on in the config', async () => {
+        const s = await startLocked(EVERYTHING);
+
+        await turn(s, false);
+
+        expect(lockRequests()).toEqual([]);
+        expect(lock(s.accessory).value).toBe(false);
+      });
+
+      it('locks the purifier again when it is turned off', async () => {
+        const s = await startLocked();
+
+        await turn(s, false);
+
+        expect(lockRequests()).toEqual(['A08:1']);
+        expect(winix.attributes.A02).toBe('0');
+        expect(lock(s.accessory).value).toBe(true);
+      });
+
+      it('stays locked through turning it back on', async () => {
+        const s = await startLocked();
+
+        await turn(s, false);
+        await turn(s, true);
+
+        expect(lockRequests()).toEqual(['A08:1']);
+        expect(lock(s.accessory).value).toBe(true);
+      });
+
+      it('keeps an unlock from the Home app', async () => {
+        const s = await startLocked();
+
+        expect(await s.hapWrite(lock(s.accessory), false)).toBe(0);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await turn(s, false);
+        await turn(s, true);
+
+        expect(lockRequests()).toEqual(['A08:0']);
+        expect(lock(s.accessory).value).toBe(false);
+      });
+
+      it('works without the child lock switch', async () => {
+        const s = await startLocked({ ...TILES_BEFORE_DETECTION, persistentChildLock: true });
+
+        await turn(s, false);
+
+        expect(lockRequests()).toEqual(['A08:1']);
+      });
+
+      it('still locks again after a restart', async () => {
+        const first = await startLocked();
+        first.handler.stop();
+
+        const second = await startLocked(PERSISTENT, { accessory: first.accessory });
+        await turn(second, false);
+
+        expect(lockRequests()).toEqual(['A08:1']);
+      });
+
+      it('forgets the lock when it is switched off in the config', async () => {
+        const first = await startLocked();
+        first.handler.stop();
+
+        const second = await startLocked(EVERYTHING, { accessory: first.accessory });
+
+        expect(second.accessory.context.persistentLock).toBeUndefined();
       });
     });
 

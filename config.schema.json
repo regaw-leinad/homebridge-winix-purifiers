@@ -49,6 +49,12 @@
         "type": "boolean",
         "default": false
       },
+      "persistentChildLock": {
+        "title": "Persistent Child Lock",
+        "description": "For purifiers that clear their child lock when they are turned off. The child lock is put back as soon as the purifier clears it. Unlocking on purpose still works",
+        "type": "boolean",
+        "default": false
+      },
       "exposeVirtualChildLock": {
         "title": "Virtual Child Lock Switch",
         "description": "For purifiers without a child lock. While the switch is on, a change made with the purifier's buttons or the Winix app is put back a few seconds later. It does not stop the press, and it can't put back the Wi-Fi button",
@@ -253,6 +259,7 @@
         "exposeSleepSwitch",
         "exposeDisplayLight",
         "exposeChildLock",
+        "persistentChildLock",
         "exposeVirtualChildLock",
         "exposePollutionLamp",
         "exposeUV",

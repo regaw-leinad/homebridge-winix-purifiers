@@ -29,6 +29,7 @@ export interface WinixPlatformConfig {
   exposeSleepSwitch?: boolean;
   exposeDisplayLight?: boolean;
   exposeChildLock?: boolean;
+  persistentChildLock?: boolean;
   exposeVirtualChildLock?: boolean;
   exposePollutionLamp?: boolean;
   exposeUV?: boolean;
