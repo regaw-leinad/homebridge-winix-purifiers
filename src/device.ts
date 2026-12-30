@@ -4,6 +4,7 @@ import {
 import {
   Control, ControlListener, ControlLoop, Controls, ControlSettings, DEFAULT_CONTROL_SETTINGS, Purifier,
 } from './control/control-loop';
+import { LockedPurifier, NO_PERSISTENT_LOCK, PersistentLock } from './control/persistent-child-lock';
 import { HeldPurifier, Hold, NO_HOLD } from './control/settings-hold';
 import { DeviceLogger } from './logger';
 import { retryAfterBlip } from './retry';
@@ -22,6 +23,7 @@ export const COMMAND_RETRY_DELAY_MS = 1000;
 export type DeviceListener = Pick<ControlListener, 'changed' | 'check'>;
 
 export type HoldFactory = (purifier: HeldPurifier) => Hold;
+export type PersistentLockFactory = (purifier: LockedPurifier) => PersistentLock;
 
 export class Device implements Purifier {
 
@@ -32,6 +34,7 @@ export class Device implements Purifier {
   private readonly knownAttributes: Set<string>;
   private readonly controls: ControlLoop;
   readonly hold: Hold;
+  private readonly persistentLock: PersistentLock;
 
   constructor(
     private readonly deviceId: string,
@@ -41,17 +44,22 @@ export class Device implements Purifier {
     savedAttributes: string[] = [],
     settings: ControlSettings = DEFAULT_CONTROL_SETTINGS,
     createHold: HoldFactory = () => NO_HOLD,
+    createPersistentLock: PersistentLockFactory = () => NO_PERSISTENT_LOCK,
   ) {
     this.knownAttributes = new Set(savedAttributes);
     this.controls = new ControlLoop(this, {
       changed: () => listener.changed(),
       check: () => listener.check(),
-      settled: refused => this.hold.settled(refused),
+      settled: refused => {
+        this.hold.settled(refused);
+        this.persistentLock.settled();
+      },
     }, log, settings);
-    this.hold = createHold({
-      current: () => this.isReachable() && this.hasReceivedSettings ? this.state : undefined,
-      busy: () => this.controls.busy(),
-      want: changes => this.controls.want(changes),
+    const current = () => this.isReachable() && this.hasReceivedSettings ? this.state : undefined;
+    const busy = () => this.controls.busy();
+    this.hold = createHold({ current, busy, want: changes => this.controls.want(changes) });
+    this.persistentLock = createPersistentLock({
+      current, busy, lock: () => this.controls.want({ childLock: ChildLock.On }),
     });
     this.state = {
       power: Power.Off,
@@ -96,10 +104,15 @@ export class Device implements Purifier {
     this.reachable = true;
     this.controls.reported(Object.keys(status));
     this.hold.reported();
+    this.persistentLock.reported();
   }
 
   setReachable(reachable: boolean): void {
     this.reachable = reachable;
+    // Back in reach says nothing new about the lock. The next report does.
+    if (!reachable) {
+      this.persistentLock.reported();
+    }
   }
 
   stop(): void {
@@ -185,6 +198,7 @@ export class Device implements Purifier {
 
   private ask(changes: Partial<Controls>, drop: Control[] = []): void {
     this.hold.asked(changes);
+    this.persistentLock.asked(changes);
     this.controls.want(changes, drop);
   }
 

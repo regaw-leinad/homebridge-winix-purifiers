@@ -45,6 +45,7 @@ const SETTINGS: Record<keyof Settings, true> = {
   exposeSleepSwitch: true,
   exposeDisplayLight: true,
   exposeChildLock: true,
+  persistentChildLock: true,
   exposeVirtualChildLock: true,
   exposePollutionLamp: true,
   exposeUV: true,

@@ -3,6 +3,7 @@ import {
   Airflow, AirQuality, ChildLock, Mode, Plasmawave, Power, RateLimitError, UpstreamUnavailableError, WinixClient,
 } from 'winix-api';
 import { Device } from '../src/device';
+import { PersistentChildLock, PersistentLockState } from '../src/control/persistent-child-lock';
 import { HeldPurifier } from '../src/control/settings-hold';
 
 vi.mock('winix-api', async () => {
@@ -500,6 +501,48 @@ describe('Device', () => {
       device.stop();
 
       expect(hold.stop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('with a persistent child lock', () => {
+    const settle = () => vi.advanceTimersByTimeAsync(60_000);
+    const locked = { ...mockStatus, childLock: ChildLock.On };
+
+    beforeEach(() => {
+      let state: PersistentLockState | undefined;
+      const store = { load: () => state, save: (saved: PersistentLockState | undefined) => void (state = saved) };
+      device = new Device(DEVICE_ID, mockLog, client, listener, [], undefined, undefined,
+        purifier => new PersistentChildLock(purifier, store, mockLog));
+    });
+
+    it('should lock again when the purifier turns off and drops its lock', async () => {
+      device.apply(locked);
+      device.apply({ power: Power.Off, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.On);
+    });
+
+    it('should lock again when the purifier comes back into reach unlocked', async () => {
+      device.apply(locked);
+      device.setReachable(false);
+      device.setReachable(true);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.On);
+    });
+
+    it('should keep an unlock from the Home app', async () => {
+      device.apply(locked);
+      device.setChildLock(ChildLock.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      device.apply({ power: Power.Off, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledTimes(1);
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.Off);
     });
   });
 
