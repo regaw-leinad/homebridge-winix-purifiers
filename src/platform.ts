@@ -9,12 +9,14 @@ import {
   PlatformConfig,
   UnknownContext,
 } from 'homebridge';
-import { NotConfiguredError, STORAGE_DIRECTORY_NAME, UnauthenticatedError, WinixHandler } from './winix';
+import {
+  NotConfiguredError, RejectedLoginError, STORAGE_DIRECTORY_NAME, UnauthenticatedError, WinixHandler,
+} from './winix';
 import { ModelCatalog } from './catalog';
 import { isPurifier } from './purifiers';
 import path from 'node:path';
 import { ENCRYPTION_KEY, PLATFORM_NAME, PLUGIN_NAME } from './settings';
-import { DeviceOverride, WinixPlatformConfig } from './config';
+import { DeviceOverride, WinixPlatformConfig, WinixPluginAuth } from './config';
 import { WinixPurifierAccessory } from './accessory';
 import { WinixClient, WinixDevice, WinixEventStream } from 'winix-api';
 import { DeviceLogger } from './logger';
@@ -32,6 +34,8 @@ import { loadInstallId } from './status/install-id';
 import { UpdateMode } from './status/update-mode';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
+const FIRST_START_RETRY_MS = 30 * 1000;
+const LONGEST_START_RETRY_MS = 30 * 60 * 1000;
 const CATALOG_FILE_NAME = 'model-catalog.json';
 const INSTALL_ID_FILE_NAME = 'install-id';
 
@@ -93,30 +97,50 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
       }
     }
 
+    await this.start(this.config.auth);
+  }
+
+  private async start(auth: WinixPluginAuth, attempt = 0): Promise<void> {
     try {
-      await this.winix.refresh(this.config.auth);
+      await this.connect(auth);
     } catch (e: unknown) {
-      if (e instanceof NotConfiguredError) {
+      if (e instanceof NotConfiguredError || e instanceof UnauthenticatedError) {
         this.notConfigured();
         return;
       }
 
       assertError(e);
-      this.log.error('error getting devices:', e.message);
+      if (e instanceof RejectedLoginError) {
+        this.log.error('Winix rejected the login:', e.message);
+        this.notConfigured();
+        return;
+      }
+
+      const retryMs = Math.min(FIRST_START_RETRY_MS * 2 ** attempt, LONGEST_START_RETRY_MS);
+      this.log.error(`error getting devices: ${e.message}. Trying again in ${Math.round(retryMs / 1000)} seconds.`);
+      setTimeout(() => void this.start(auth, attempt + 1), retryMs);
       return;
     }
 
-    this.client = new WinixClient(this.winix.getIdentityId());
-    this.statusSource = await this.createStatusSource();
-    await this.statusSource.start(available => this.log.debug('Status source available:', available));
-
-    await this.catalog.load();
-    await this.discoverDevices();
     this.catalog.startRefreshing();
 
     // refresh devices on the configured interval
     const refreshIntervalMs = (this.config.deviceRefreshIntervalMinutes ?? DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES) * 60 * 1000;
     setInterval(async () => await this.discoverDevices(), refreshIntervalMs);
+  }
+
+  private async connect(auth: WinixPluginAuth): Promise<void> {
+    await this.winix.refresh(auth);
+
+    if (!this.statusSource) {
+      this.client = new WinixClient(this.winix.getIdentityId());
+      const statusSource = await this.createStatusSource();
+      await statusSource.start(available => this.log.debug('Status source available:', available));
+      this.statusSource = statusSource;
+    }
+
+    await this.catalog.load();
+    await this.syncDevices();
   }
 
   private async createStatusSource(): Promise<StatusSource> {
@@ -134,11 +158,8 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   }
 
   async discoverDevices(): Promise<void> {
-    this.log.debug('Starting device discovery...');
-    let devices: WinixDevice[] | undefined;
-
     try {
-      devices = await this.winix.getDevices();
+      await this.syncDevices();
     } catch (e: unknown) {
       if (e instanceof UnauthenticatedError) {
         this.notConfigured();
@@ -147,8 +168,12 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
 
       assertError(e);
       this.log.error('error getting devices:', e.message);
-      return;
     }
+  }
+
+  private async syncDevices(): Promise<void> {
+    this.log.debug('Starting device discovery...');
+    let devices = await this.winix.getDevices();
 
     for (const device of devices.filter(device => !isPurifier(device) && !this.skipped.has(device.deviceId))) {
       this.skipped.add(device.deviceId);
@@ -158,6 +183,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
 
     if (devices.length === 0) {
       this.log.error('No Winix devices found. Please add devices to your Winix account.');
+      return;
     }
 
     const discoveredUUIDs = new Set<string>();

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { WinixPurifierAccessory } from '../src/accessory';
+import { WinixPlatformConfig } from '../src/config';
 import { DEFAULT_CONTROL_SETTINGS } from '../src/control/control-loop';
 import { COMMAND_RETRY_DELAY_MS as RETRY_DELAY_MS } from '../src/device';
 import { axios, FakeWinix, hap, setupAccessory } from './harness';
@@ -7,8 +8,8 @@ import { axios, FakeWinix, hap, setupAccessory } from './harness';
 const SPEED_BY_AIRFLOW: Record<string, number> = { '06': 1, '01': 25, '02': 50, '03': 75, '05': 100 };
 const { startDelayMs: START_MS, reportTimeoutMs: REPORT_MS } = DEFAULT_CONTROL_SETTINGS;
 
-async function setup(winix: FakeWinix) {
-  const s = await setupAccessory();
+async function setup(winix: FakeWinix, config?: WinixPlatformConfig) {
+  const s = await setupAccessory({ config });
 
   const purifier = s.accessory.getService(hap.Service.AirPurifier)!;
   const speed = purifier.getCharacteristic(hap.Characteristic.RotationSpeed);
@@ -218,5 +219,95 @@ describe('Writes through real HAP and a real WinixClient', () => {
 
     expect(winix.controlRequests()).toEqual(['A04:02', 'A04:05']);
     s.expectHomeKitMatchesDevice();
+  });
+
+  describe('turning the PlasmaWave, Auto and Sleep switches off', () => {
+    const SWITCHES = ['switch-plasmawave', 'switch-auto', 'switch-sleep'];
+
+    async function startWithSwitches() {
+      const s = await setup(winix, { exposePlasmawave: true, exposeAutoSwitch: true, exposeSleepSwitch: true });
+      handlers.push(s.handler);
+      winix.requests.length = 0;
+      const on = (subtype: string) =>
+        s.accessory.getServiceById(hap.Service.Switch, subtype)!.getCharacteristic(hap.Characteristic.On);
+      return { ...s, on };
+    }
+
+    it.each(SWITCHES)('leaves a purifier that is off, off (%s)', async subtype => {
+      winix.attributes.A02 = '0';
+      const s = await startWithSwitches();
+
+      expect(await s.hapWrite(s.on(subtype), false)).toBe(0);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual([]);
+      expect(winix.attributes.A02).toBe('0');
+    });
+
+    it('turns the purifier off when a scene writes power off first', async () => {
+      winix.attributes.A07 = '1';
+      const s = await startWithSwitches();
+
+      await s.hapWrite(s.active, hap.Characteristic.Active.INACTIVE);
+      for (const subtype of SWITCHES) {
+        await s.hapWrite(s.on(subtype), false);
+      }
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A02:0']);
+    });
+
+    it('turns the purifier off when a scene writes power off last', async () => {
+      winix.attributes.A07 = '1';
+      const s = await startWithSwitches();
+
+      for (const subtype of SWITCHES) {
+        await s.hapWrite(s.on(subtype), false);
+      }
+      await s.hapWrite(s.active, hap.Characteristic.Active.INACTIVE);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A02:0']);
+    });
+
+    it('turns PlasmaWave off on a running purifier', async () => {
+      winix.attributes.A07 = '1';
+      const s = await startWithSwitches();
+
+      await s.hapWrite(s.on('switch-plasmawave'), false);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A07:0']);
+    });
+
+    it('leaves Auto on a running purifier', async () => {
+      winix.attributes.A03 = '01';
+      const s = await startWithSwitches();
+
+      await s.hapWrite(s.on('switch-auto'), false);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A03:02']);
+    });
+
+    it('leaves Sleep on a running purifier', async () => {
+      winix.attributes.A04 = '06';
+      const s = await startWithSwitches();
+
+      await s.hapWrite(s.on('switch-sleep'), false);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A04:01']);
+    });
+
+    it('still turns the purifier on when a switch is turned on', async () => {
+      winix.attributes.A02 = '0';
+      const s = await startWithSwitches();
+
+      await s.hapWrite(s.on('switch-plasmawave'), true);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(winix.controlRequests()).toEqual(['A02:1', 'A07:1']);
+    });
   });
 });

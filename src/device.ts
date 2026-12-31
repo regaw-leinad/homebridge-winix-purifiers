@@ -29,7 +29,7 @@ export class Device implements Purifier {
 
   private state: DeviceState;
   private hasReceivedData = false;
-  private hasReceivedSettings = false;
+  private assumed: Partial<Controls> = {};
   private reachable = true;
   private readonly knownAttributes: Set<string>;
   private readonly controls: ControlLoop;
@@ -55,7 +55,7 @@ export class Device implements Purifier {
         this.persistentLock.settled();
       },
     }, log, settings);
-    const current = () => this.isReachable() && this.hasReceivedSettings ? this.state : undefined;
+    const current = () => this.isReachable() ? this.state : undefined;
     const busy = () => this.controls.busy();
     this.hold = createHold({ current, busy, want: changes => this.controls.want(changes) });
     this.persistentLock = createPersistentLock({
@@ -97,10 +97,11 @@ export class Device implements Purifier {
   apply(status: Partial<DeviceStatus>): void {
     const attributes = { ...this.state.attributes, ...status.attributes };
     Object.assign(this.state, status, { attributes });
-    Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
-    this.hasReceivedData = true;
     // Sensor readings can arrive before the first full status.
-    this.hasReceivedSettings ||= status.power !== undefined;
+    this.hasReceivedData ||= status.power !== undefined;
+    if (this.hasReceivedData) {
+      Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
+    }
     this.reachable = true;
     this.controls.reported(Object.keys(status));
     this.hold.reported();
@@ -173,7 +174,7 @@ export class Device implements Purifier {
 
   setPlasmawave(value: Plasmawave): void {
     this.log.debug('device:setPlasmawave()', value);
-    this.ask({ power: Power.On, plasmawave: value });
+    this.ask(value === Plasmawave.On ? { power: Power.On, plasmawave: value } : { plasmawave: value });
   }
 
   setChildLock(value: ChildLock): void {
@@ -205,7 +206,7 @@ export class Device implements Purifier {
   // Purifier, for the control loop
 
   reported(): Partial<Controls> {
-    return this.state;
+    return this.hasReceivedData ? this.state : this.assumed;
   }
 
   async send(control: Control, value: Controls[Control]): Promise<void> {
@@ -213,7 +214,9 @@ export class Device implements Purifier {
   }
 
   assume(control: Control, value: Controls[Control]): void {
-    Object.assign(this.state, { [control]: value }, sideEffects(control, value));
+    const changes = { [control]: value, ...sideEffects(control, value) };
+    Object.assign(this.state, changes);
+    Object.assign(this.assumed, changes);
   }
 
   private request(control: Control, value: Controls[Control]): Promise<unknown> {
