@@ -14,8 +14,14 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         node-version: [ 22.x, 24.x, 26.x ]
+        homebridge: [ ^1, ^2 ]
+        exclude:
+          # Homebridge 1 does not support Node 26.
+          - node-version: 26.x
+            homebridge: ^1
 
     steps:
       - uses: actions/checkout@v6
@@ -28,6 +34,9 @@ jobs:
 
       - name: Install dependencies
         run: yarn ci
+
+      - name: Use Homebridge ${{ matrix.homebridge }}
+        run: yarn add --dev "homebridge@${{ matrix.homebridge }}" && yarn list --pattern homebridge --depth=0
 
       - name: Lint the project
         run: yarn lint

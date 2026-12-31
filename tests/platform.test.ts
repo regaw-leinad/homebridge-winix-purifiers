@@ -2,13 +2,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { HomebridgeAPI } from 'homebridge/lib/api';
-import { User } from 'homebridge/lib/user';
+import type { API } from 'homebridge';
 import { WinixDevice } from 'winix-api';
 import { WinixPlatformConfig } from '../src/config';
 import { WinixPurifierPlatform } from '../src/platform';
 import { PLATFORM_NAME } from '../src/settings';
 import { axios, FakeWinix } from './harness';
+import { newApi } from './homebridge';
 
 const winix = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -37,14 +37,14 @@ const FIRST_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 30 * 60_000;
 
 describe('WinixPurifierPlatform', () => {
-  let api: HomebridgeAPI;
+  let api: API;
   let log: Record<'info' | 'warn' | 'error' | 'debug' | 'success' | 'log', ReturnType<typeof vi.fn>>;
   let platform: WinixPurifierPlatform;
   let registered: string[];
   let removed: string[];
 
   beforeAll(async () => {
-    User.setStoragePath(await mkdtemp(path.join(tmpdir(), 'winix-platform-')));
+    newApi().user.setStoragePath(await mkdtemp(path.join(tmpdir(), 'winix-platform-')));
   });
 
   beforeEach(() => {
@@ -55,7 +55,7 @@ describe('WinixPurifierPlatform', () => {
     winix.refresh.mockReset().mockResolvedValue(undefined);
     winix.getDevices.mockReset().mockResolvedValue([BEDROOM, OFFICE]);
 
-    api = new HomebridgeAPI();
+    api = newApi();
     const added: string[] = [];
     const gone: string[] = [];
     registered = added;
