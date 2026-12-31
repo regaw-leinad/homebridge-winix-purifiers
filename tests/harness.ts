@@ -1,10 +1,7 @@
 import { vi } from 'vitest';
 import { createRequire } from 'module';
 import type { AxiosResponse, AxiosStatic, InternalAxiosRequestConfig } from 'axios';
-import { HomebridgeAPI } from 'homebridge/lib/api';
-import { PlatformAccessory } from 'homebridge/lib/platformAccessory';
-import { IdentifierCache } from 'hap-nodejs/dist/lib/model/IdentifierCache';
-import { Characteristic, CharacteristicValue } from 'homebridge';
+import type { Characteristic, CharacteristicValue, PlatformAccessory } from 'homebridge';
 import { WinixClient, WinixDevice } from 'winix-api';
 import { WinixPurifierAccessory } from '../src/accessory';
 import { DeviceOverride, WinixPlatformConfig } from '../src/config';
@@ -12,8 +9,10 @@ import { DeviceLogger } from '../src/logger';
 import { WinixPurifierPlatform } from '../src/platform';
 import { PollingStatusSource } from '../src/status/polling-status-source';
 import { pollingSettings } from '../src/status/polling-settings';
+import { newApi, newIdentifierCache } from './homebridge';
 
-export const hap = new HomebridgeAPI().hap;
+const api = newApi();
+export const hap = api.hap;
 // The CommonJS axios instance winix-api actually uses; an ESM import would be a separate copy.
 export const axios: AxiosStatic = createRequire(require.resolve('winix-api'))('axios');
 const { AxiosError } = axios;
@@ -84,7 +83,7 @@ export class FakeWinix {
 
 type HapAccessory = {
   aid: number;
-  _assignIDs(cache: IdentifierCache): void;
+  _assignIDs(cache: unknown): void;
   on(event: string, listener: (w: { type: string }) => void): void;
   handleSetCharacteristics(connection: unknown, request: unknown, callback: (...args: never[]) => void): void;
 };
@@ -103,7 +102,7 @@ export interface SetupOptions {
 }
 
 export function newAccessory(): PlatformAccessory {
-  return new PlatformAccessory('Bedroom', hap.uuid.generate('dev-1'));
+  return new api.platformAccessory('Bedroom', hap.uuid.generate('dev-1'));
 }
 
 export async function setupAccessory(options: SetupOptions = {}) {
@@ -144,7 +143,7 @@ export async function setupAccessory(options: SetupOptions = {}) {
   const handler = new WinixPurifierAccessory(platform, config, accessory as never, options.override, log, source);
   await handler.initialize();
 
-  hapAccessory._assignIDs(new IdentifierCache('AA:BB:CC:DD:EE:FF'));
+  hapAccessory._assignIDs(newIdentifierCache('AA:BB:CC:DD:EE:FF'));
   warnings.length = 0;
 
   // The entry point HAP's server uses for a characteristic write from iOS.

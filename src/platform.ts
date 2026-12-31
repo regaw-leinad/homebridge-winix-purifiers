@@ -264,8 +264,8 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     });
   }
 
-  configureAccessory(accessory: PlatformAccessory<DeviceContext>): void {
-    this.accessories.set(accessory.UUID, accessory);
+  configureAccessory(accessory: PlatformAccessory): void {
+    this.accessories.set(accessory.UUID, accessory as PlatformAccessory<DeviceContext>);
   }
 
   logName(device: WinixDevice): string {
