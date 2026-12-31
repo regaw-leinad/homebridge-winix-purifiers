@@ -22,7 +22,7 @@ export interface ControlListener {
   /** Commands went out. Ask the purifier for a fresh reading. */
   check(): void;
   /** Everything asked for has been sent or given up on. Refused are the controls the purifier kept its own value for. */
-  settled(refused: Control[]): void;
+  settled(refused: Control[], failed: boolean): void;
 }
 
 export interface ControlSettings {
@@ -58,6 +58,7 @@ export class ControlLoop {
   private running = false;
   private stopped = false;
   private refused: Control[] = [];
+  private failed = false;
   private wait: Wait | null = null;
 
   constructor(
@@ -124,9 +125,11 @@ export class ControlLoop {
     this.unconfirmed.clear();
     this.running = false;
     const refused = this.refused;
+    const failed = this.failed;
     this.refused = [];
+    this.failed = false;
     if (!this.stopped) {
-      this.listener.settled(refused);
+      this.listener.settled(refused, failed);
     }
   }
 
@@ -170,6 +173,7 @@ export class ControlLoop {
     } catch (e) {
       this.wait = null;
       this.logFailure(control, e);
+      this.failed = true;
       this.target = {};
       this.assumeUnconfirmed();
       this.listener.changed();

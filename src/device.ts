@@ -50,9 +50,9 @@ export class Device implements Purifier {
     this.controls = new ControlLoop(this, {
       changed: () => listener.changed(),
       check: () => listener.check(),
-      settled: refused => {
+      settled: (refused, failed) => {
         this.hold.settled(refused);
-        this.persistentLock.settled();
+        this.persistentLock.settled(failed);
       },
     }, log, settings);
     const current = () => this.isReachable() ? this.state : undefined;
