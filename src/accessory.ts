@@ -519,6 +519,9 @@ export class WinixPurifierAccessory {
   async setPlasmawave(state: CharacteristicValue): Promise<void> {
     const plasmawave: Plasmawave = this.toPlasmawave(state);
     this.log.debug(`accessory:setPlasmawave(${state}):`, plasmawave);
+    if (this.turnsOffWhileOff(state)) {
+      return;
+    }
     this.device.setPlasmawave(plasmawave);
   }
 
@@ -549,6 +552,9 @@ export class WinixPurifierAccessory {
       this.Characteristic.TargetAirPurifierState.MANUAL;
 
     this.log.debug(`accessory:setAutoSwitchState(${state})`, proxyState);
+    if (this.turnsOffWhileOff(state)) {
+      return;
+    }
     return await this.setTargetState(proxyState);
   }
 
@@ -568,7 +574,15 @@ export class WinixPurifierAccessory {
   async setSleepSwitchState(state: CharacteristicValue): Promise<void> {
     const airflow: Airflow = state ? Airflow.Sleep : Airflow.Low;
     this.log.debug(`accessory:setSleepSwitchState(${state})`, airflow);
+    if (this.turnsOffWhileOff(state)) {
+      return;
+    }
     this.device.setAirflow(airflow);
+  }
+
+  // An off purifier has nothing to turn off, and leaving Auto or Sleep sets a mode or speed that would turn it on.
+  private turnsOffWhileOff(switchState: CharacteristicValue): boolean {
+    return !switchState && this.device.getPower() === Power.Off;
   }
 
   getFilterLifeLevel(): CharacteristicValue {

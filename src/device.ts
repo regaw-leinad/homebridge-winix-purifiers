@@ -173,7 +173,7 @@ export class Device implements Purifier {
 
   setPlasmawave(value: Plasmawave): void {
     this.log.debug('device:setPlasmawave()', value);
-    this.ask({ power: Power.On, plasmawave: value });
+    this.ask(value === Plasmawave.On ? { power: Power.On, plasmawave: value } : { plasmawave: value });
   }
 
   setChildLock(value: ChildLock): void {
