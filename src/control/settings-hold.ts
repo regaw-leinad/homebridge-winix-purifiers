@@ -290,7 +290,8 @@ export function drift(held: HeldSettings, current: HeldSettings): HeldSettings {
   }
 
   // The purifier picks its own speed in auto.
-  const wanted = defined(held.mode === Mode.Manual ? held : { ...held, airflow: undefined });
+  const leftToPurifier = held.mode === Mode.Manual ? decides(held) : ['airflow'];
+  const wanted = Object.fromEntries(Object.entries(held).filter(([control]) => !leftToPurifier.includes(control)));
   if (current.power !== held.power) {
     // An off purifier reports its mode and PlasmaWave as something else. They are checked again once it is on.
     return wanted;

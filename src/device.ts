@@ -6,6 +6,7 @@ import {
 } from './control/control-loop';
 import { LockedPurifier, NO_PERSISTENT_LOCK, PersistentLock } from './control/persistent-child-lock';
 import { HeldPurifier, Hold, NO_HOLD } from './control/settings-hold';
+import { SideEffects } from './control/side-effects';
 import { DeviceLogger } from './logger';
 import { retryAfterBlip } from './retry';
 
@@ -30,6 +31,7 @@ export class Device implements Purifier {
   private state: DeviceState;
   private hasReceivedData = false;
   private assumed: Partial<Controls> = {};
+  private readonly sideEffects = new SideEffects();
   private reachable = true;
   private readonly knownAttributes: Set<string>;
   private readonly controls: ControlLoop;
@@ -101,6 +103,7 @@ export class Device implements Purifier {
     this.hasReceivedData ||= status.power !== undefined;
     if (this.hasReceivedData) {
       Object.keys(attributes).forEach(attribute => this.knownAttributes.add(attribute));
+      this.sideEffects.seen(this.state);
     }
     this.reachable = true;
     this.controls.reported(Object.keys(status));
@@ -214,9 +217,10 @@ export class Device implements Purifier {
   }
 
   assume(control: Control, value: Controls[Control]): void {
-    const changes = { [control]: value, ...sideEffects(control, value) };
+    const changes = { [control]: value, ...this.sideEffects.of(control, value, this.state) };
     Object.assign(this.state, changes);
     Object.assign(this.assumed, changes);
+    this.sideEffects.seen(this.state);
   }
 
   private request(control: Control, value: Controls[Control]): Promise<unknown> {
@@ -239,18 +243,4 @@ export class Device implements Purifier {
         return this.client.setBrightness(this.deviceId, value as Brightness);
     }
   }
-}
-
-// What a purifier changes on its own after a command, observed from device testing.
-function sideEffects(control: Control, value: Controls[Control]): Partial<Controls> {
-  if (control === 'power') {
-    return value === Power.Off ? { mode: Mode.Auto, plasmawave: Plasmawave.Off } : { plasmawave: Plasmawave.On };
-  }
-  if (control === 'mode' && value === Mode.Auto) {
-    return { airflow: Airflow.Low };
-  }
-  if (control === 'airflow' && value === Airflow.Sleep) {
-    return { plasmawave: Plasmawave.Off };
-  }
-  return {};
 }

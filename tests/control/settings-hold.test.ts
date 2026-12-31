@@ -675,6 +675,18 @@ describe('drift', () => {
       { mode: Mode.Auto },
     ],
     ['a purifier without plasmawave', { power: Power.On, mode: Mode.Auto }, { ...AUTO, plasmawave: Plasmawave.Off }, {}],
+    [
+      'turned off while kept in sleep',
+      { ...MANUAL, airflow: Airflow.Sleep },
+      OFF,
+      { power: Power.On, mode: Mode.Manual, airflow: Airflow.Sleep },
+    ],
+    [
+      'speed pressed while kept in sleep',
+      { ...MANUAL, airflow: Airflow.Sleep },
+      { ...MANUAL, airflow: Airflow.Low, plasmawave: Plasmawave.Off },
+      { airflow: Airflow.Sleep },
+    ],
     ['nothing kept', {}, AUTO, {}],
   ])('%s', (_, held, current, expected) => {
     expect(drift(held, current)).toEqual(expected);

@@ -374,6 +374,28 @@ describe('Device', () => {
 
         expect(device.getPlasmawave()).toBe(Plasmawave.Off);
       });
+
+      it.each([
+        ['auto', () => device.setMode(Mode.Auto)],
+        ['a speed', () => device.setAirflow(Airflow.Medium)],
+      ])('should bring plasmawave back when sleep is left for %s', async (_, leave) => {
+        device.setAirflow(Airflow.Sleep);
+        await settle();
+        leave();
+        await settle();
+
+        expect(device.getPlasmawave()).toBe(Plasmawave.On);
+      });
+
+      it('should leave plasmawave off after sleep when it was off before', async () => {
+        device.apply({ plasmawave: Plasmawave.Off });
+        device.setAirflow(Airflow.Sleep);
+        await settle();
+        device.setMode(Mode.Auto);
+        await settle();
+
+        expect(device.getPlasmawave()).toBe(Plasmawave.Off);
+      });
     });
 
     describe('that hit a Winix outage', () => {
