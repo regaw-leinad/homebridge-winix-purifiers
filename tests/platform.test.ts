@@ -56,13 +56,15 @@ describe('WinixPurifierPlatform', () => {
     winix.getDevices.mockReset().mockResolvedValue([BEDROOM, OFFICE]);
 
     api = new HomebridgeAPI();
-    registered = [];
-    removed = [];
+    const added: string[] = [];
+    const gone: string[] = [];
+    registered = added;
+    removed = gone;
     vi.spyOn(api, 'registerPlatformAccessories').mockImplementation((_plugin, _platform, accessories) => {
-      registered.push(...accessories.map(a => a.context.device.deviceId));
+      added.push(...accessories.map(a => a.context.device.deviceId));
     });
     vi.spyOn(api, 'unregisterPlatformAccessories').mockImplementation((_plugin, _platform, accessories) => {
-      removed.push(...accessories.map(a => a.context.device.deviceId));
+      gone.push(...accessories.map(a => a.context.device.deviceId));
     });
     vi.spyOn(api, 'updatePlatformAccessories').mockImplementation(() => undefined);
 
@@ -82,11 +84,11 @@ describe('WinixPurifierPlatform', () => {
     vi.useRealTimers();
   });
 
-  const advancePastFileReads = async (ms: number) => {
-    await vi.advanceTimersByTimeAsync(ms);
-    for (let turn = 0; turn < 20; turn++) {
+  const until = async (done: () => boolean, stepMs = 0) => {
+    const giveUpAt = performance.now() + 10_000;
+    while (!done() && performance.now() < giveUpAt) {
       await new Promise(resolve => setImmediate(resolve));
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(stepMs);
     }
   };
 
@@ -107,7 +109,8 @@ describe('WinixPurifierPlatform', () => {
       expect(registered).toEqual([]);
       expect(errors()).toEqual([expect.stringContaining('getaddrinfo ENOTFOUND')]);
 
-      await advancePastFileReads(FIRST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
+      await until(() => registered.length === 2);
       expect(registered).toEqual(['bedroom', 'office']);
     });
 
@@ -117,7 +120,8 @@ describe('WinixPurifierPlatform', () => {
       await platform.onFinishLaunching();
       expect(registered).toEqual([]);
 
-      await advancePastFileReads(FIRST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
+      await until(() => registered.length === 2);
       expect(registered).toEqual(['bedroom', 'office']);
     });
 
@@ -125,17 +129,17 @@ describe('WinixPurifierPlatform', () => {
       winix.refresh.mockRejectedValue(new Error('offline'));
 
       await platform.onFinishLaunching();
-      await advancePastFileReads(FIRST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
       expect(winix.refresh).toHaveBeenCalledTimes(2);
 
-      await advancePastFileReads(FIRST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
       expect(winix.refresh).toHaveBeenCalledTimes(2);
-      await advancePastFileReads(FIRST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(FIRST_RETRY_MS);
       expect(winix.refresh).toHaveBeenCalledTimes(3);
 
-      await advancePastFileReads(24 * 60 * 60_000);
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
       const calls = winix.refresh.mock.calls.length;
-      await advancePastFileReads(LONGEST_RETRY_MS);
+      await vi.advanceTimersByTimeAsync(LONGEST_RETRY_MS);
       expect(winix.refresh).toHaveBeenCalledTimes(calls + 1);
     });
 
@@ -143,11 +147,14 @@ describe('WinixPurifierPlatform', () => {
       winix.refresh.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
 
       await platform.onFinishLaunching();
-      await advancePastFileReads(3 * FIRST_RETRY_MS);
+      await until(() => registered.length === 2, 1000);
       expect(winix.getDevices).toHaveBeenCalledTimes(1);
 
-      await advancePastFileReads(60 * 60_000);
+      await until(() => winix.getDevices.mock.calls.length > 1, 60_000);
       expect(winix.getDevices).toHaveBeenCalledTimes(2);
+
+      await until(() => winix.getDevices.mock.calls.length > 2, 60_000);
+      expect(winix.getDevices).toHaveBeenCalledTimes(3);
     });
 
     it.each([
@@ -157,7 +164,7 @@ describe('WinixPurifierPlatform', () => {
       winix.refresh.mockRejectedValue(error);
 
       await platform.onFinishLaunching();
-      await advancePastFileReads(24 * 60 * 60_000);
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
 
       expect(winix.refresh).toHaveBeenCalledTimes(1);
     });
