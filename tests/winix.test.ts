@@ -6,7 +6,7 @@ import {
   WinixAuthResponse,
   WinixDevice,
 } from 'winix-api';
-import { NotConfiguredError, UnauthenticatedError, WinixHandler } from '../src/winix';
+import { NotConfiguredError, RejectedLoginError, UnauthenticatedError, WinixHandler } from '../src/winix';
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { encrypt } from '../src/encryption';
@@ -113,6 +113,22 @@ describe('WinixHandler', () => {
     it('should throw an error if login fails', async () => {
       vi.spyOn(WinixAuth, 'login').mockRejectedValue(new Error('Login failed'));
       await expect(handler.login(mockAuth.username, mockAuth.password)).rejects.toThrow('Login failed');
+    });
+
+    it.each(['NotAuthorizedException', 'UserNotFoundException'])('should say when Winix rejects the login (%s)', async name => {
+      const rejection = Object.assign(new Error('Incorrect username or password.'), { name });
+      vi.spyOn(WinixAuth, 'login').mockRejectedValue(rejection);
+
+      const login = handler.login(mockAuth.username, mockAuth.password);
+
+      await expect(login).rejects.toBeInstanceOf(RejectedLoginError);
+      await expect(login).rejects.toThrow('Incorrect username or password.');
+    });
+
+    it('should not take a failure to reach Winix for a rejected login', async () => {
+      vi.spyOn(WinixAuth, 'login').mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
+
+      await expect(handler.login(mockAuth.username, mockAuth.password)).rejects.not.toBeInstanceOf(RejectedLoginError);
     });
   });
 

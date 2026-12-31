@@ -29,6 +29,11 @@ export class UnauthenticatedError extends Error {
   }
 }
 
+export class RejectedLoginError extends Error {
+}
+
+const REJECTED_LOGIN_ERRORS = ['NotAuthorizedException', 'UserNotFoundException'];
+
 export class WinixHandler {
   private readonly refreshTokenPath: string;
   private auth?: WinixPluginAuth;
@@ -89,7 +94,8 @@ export class WinixHandler {
       response = await WinixAuth.login(email, password, 3);
     } catch (e: unknown) {
       const message = getErrorMessage(e);
-      throw new Error(message);
+      const rejected = e instanceof Error && REJECTED_LOGIN_ERRORS.includes(e.name);
+      throw rejected ? new RejectedLoginError(message) : new Error(message);
     }
 
     await this.setRefreshToken(response.refreshToken);
