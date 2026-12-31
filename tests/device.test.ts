@@ -128,6 +128,66 @@ describe('Device', () => {
     });
   });
 
+  describe('before the first full status', () => {
+    const SENSORS = { ambientLight: 20, attributes: { S14: '20' } };
+
+    it('should send a power off, since nothing says the purifier is off', async () => {
+      device.setPower(Power.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(client.setPower).toHaveBeenCalledWith(DEVICE_ID, Power.Off);
+    });
+
+    it('should send the mode along with the power', async () => {
+      device.setMode(Mode.Auto);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(client.setPower).toHaveBeenCalledWith(DEVICE_ID, Power.On);
+      expect(client.setMode).toHaveBeenCalledWith(DEVICE_ID, Mode.Auto);
+    });
+
+    it('should send each command once when no status ever arrives', async () => {
+      device.setMode(Mode.Auto);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(client.setPower).toHaveBeenCalledTimes(1);
+      expect(client.setMode).toHaveBeenCalledTimes(1);
+      expect(mockLog.warn).not.toHaveBeenCalled();
+    });
+
+    it('should not take sensor readings for the purifier being off', async () => {
+      device.apply(SENSORS);
+      device.setPower(Power.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(device.hasData()).toBe(false);
+      expect(device.isReachable()).toBe(false);
+      expect(client.setPower).toHaveBeenCalledWith(DEVICE_ID, Power.Off);
+    });
+
+    it('should not take the attributes of sensor readings for all the purifier has', () => {
+      device.apply(SENSORS);
+
+      expect(device.knowsAttributes()).toBe(false);
+    });
+
+    it('should keep the sensor readings for when the full status arrives', () => {
+      device.apply({ ...SENSORS, attributes: { S99: '1' } });
+      device.apply(mockStatus);
+
+      expect(device.has('S99')).toBe(true);
+      expect(device.has('A07')).toBe(true);
+    });
+
+    it('should skip a command the purifier already reports, once it has reported', async () => {
+      device.apply(mockStatus);
+      device.setPower(Power.On);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(client.setPower).not.toHaveBeenCalled();
+    });
+  });
+
   describe('reachability', () => {
     it('should not be reachable before any status', () => {
       expect(device.isReachable()).toBe(false);

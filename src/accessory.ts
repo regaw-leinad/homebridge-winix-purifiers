@@ -580,7 +580,6 @@ export class WinixPurifierAccessory {
     this.device.setAirflow(airflow);
   }
 
-  // An off purifier has nothing to turn off, and leaving Auto or Sleep sets a mode or speed that would turn it on.
   private turnsOffWhileOff(switchState: CharacteristicValue): boolean {
     return !switchState && this.device.getPower() === Power.Off;
   }
