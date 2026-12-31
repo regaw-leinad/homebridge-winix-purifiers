@@ -79,7 +79,7 @@ describe('ControlLoop', () => {
       await settle();
 
       expect(listener.settled).toHaveBeenCalledTimes(1);
-      expect(listener.settled).toHaveBeenCalledWith([]);
+      expect(listener.settled).toHaveBeenCalledWith([], false);
     });
 
     it('should say which controls the purifier kept its own value for', async () => {
@@ -93,15 +93,26 @@ describe('ControlLoop', () => {
 
       expect(purifier.sends.filter(send => send === 'airflow=03')).toHaveLength(SETTINGS.maxAttempts);
       expect(listener.settled).toHaveBeenCalledTimes(1);
-      expect(listener.settled).toHaveBeenCalledWith(['airflow']);
+      expect(listener.settled).toHaveBeenCalledWith(['airflow'], false);
     });
 
-    it('should settle with nothing refused when a command fails', async () => {
+    it('should say a command could not be sent, with nothing refused', async () => {
       purifier.behavior = 'fails';
       loop.want({ airflow: Airflow.High });
       await settle();
 
-      expect(listener.settled).toHaveBeenCalledWith([]);
+      expect(listener.settled).toHaveBeenCalledWith([], true);
+    });
+
+    it('should not carry a failure over to the next round', async () => {
+      purifier.behavior = 'fails';
+      loop.want({ airflow: Airflow.High });
+      await settle();
+      purifier.behavior = 'reports';
+      loop.want({ airflow: Airflow.High });
+      await settle();
+
+      expect(listener.settled).toHaveBeenLastCalledWith([], false);
     });
 
     it('should not settle once it is stopped', async () => {

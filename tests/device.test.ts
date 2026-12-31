@@ -604,6 +604,87 @@ describe('Device', () => {
       expect(client.setChildLock).toHaveBeenCalledTimes(1);
       expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.Off);
     });
+
+    it('should keep an unlock made on the purifier', async () => {
+      device.apply(locked);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      device.apply({ power: Power.Off, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).not.toHaveBeenCalled();
+    });
+
+    it('should try again at the next report when Winix fails the lock command', async () => {
+      const off = { power: Power.Off, childLock: ChildLock.Off };
+      device.apply(locked);
+      vi.mocked(client.setChildLock).mockRejectedValue(new Error('HTTP 503'));
+      device.apply(off);
+      await settle();
+      const failedTries = vi.mocked(client.setChildLock).mock.calls.length;
+      expect(failedTries).toBeGreaterThan(0);
+
+      vi.mocked(client.setChildLock).mockResolvedValue(undefined as never);
+      device.apply(off);
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledTimes(failedTries + 1);
+      expect(client.setChildLock).toHaveBeenLastCalledWith(DEVICE_ID, ChildLock.On);
+    });
+
+    it('should not keep asking a purifier that takes the command and stays unlocked', async () => {
+      const off = { power: Power.Off, childLock: ChildLock.Off };
+      device.apply(locked);
+      device.apply(off);
+      await settle();
+      const tries = vi.mocked(client.setChildLock).mock.calls.length;
+
+      device.apply(off);
+      device.apply(off);
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledTimes(tries);
+    });
+
+    it('should lock again after it was turned off and on between two reports', async () => {
+      device.apply(locked);
+      device.setPower(Power.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.setPower(Power.On);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.On);
+
+      vi.mocked(client.setChildLock).mockClear();
+      device.apply({ power: Power.On, childLock: ChildLock.On });
+      device.apply({ power: Power.Off, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.On);
+    });
+
+    it('should lock again when turned on with something else between two reports', async () => {
+      device.apply(locked);
+      device.setPower(Power.Off);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.setPlasmawave(Plasmawave.On);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).toHaveBeenCalledWith(DEVICE_ID, ChildLock.On);
+    });
+
+    it('should keep an unlock made on the purifier after a command that leaves the power as it was', async () => {
+      device.apply(locked);
+      device.setPlasmawave(Plasmawave.On);
+      await vi.advanceTimersByTimeAsync(1000);
+      device.apply({ power: Power.On, childLock: ChildLock.Off });
+      await settle();
+
+      expect(client.setChildLock).not.toHaveBeenCalled();
+    });
   });
 
   it('should have no hold unless given one', () => {

@@ -212,8 +212,40 @@ describe('PersistentChildLock', () => {
     expect(purifier.locks).toBe(0);
 
     purifier.sending = false;
-    lock.settled();
+    lock.settled(false);
     expect(purifier.locks).toBe(1);
+  });
+
+  it('should ask again at the next report when the lock command could not be sent', () => {
+    startAt(RUNNING_LOCKED);
+    report(OFF_UNLOCKED);
+
+    lock.settled(true);
+    expect(purifier.locks).toBe(1);
+
+    report(OFF_UNLOCKED);
+    expect(purifier.locks).toBe(2);
+  });
+
+  it('should lock again when it was turned off and on between two reports', () => {
+    startAt(RUNNING_LOCKED);
+
+    lock.asked({ power: Power.Off });
+    lock.asked({ power: Power.On });
+    report(RUNNING_UNLOCKED);
+
+    expect(purifier.locks).toBe(1);
+    expect(store.state).toEqual({ locked: true });
+  });
+
+  it('should keep an unlock made on the purifier after it was asked for the power it already has', () => {
+    startAt(RUNNING_LOCKED);
+
+    lock.asked({ power: Power.On });
+    report(RUNNING_UNLOCKED);
+
+    expect(purifier.locks).toBe(0);
+    expect(store.state).toEqual({ locked: false });
   });
 
   it('should lock again when the purifier comes back unlocked', () => {
@@ -229,7 +261,7 @@ describe('PersistentChildLock', () => {
     startAt(RUNNING_LOCKED);
 
     report(undefined);
-    lock.settled();
+    lock.settled(false);
 
     expect(purifier.locks).toBe(0);
   });
@@ -249,7 +281,7 @@ describe('PersistentChildLock', () => {
 
     NO_PERSISTENT_LOCK.asked({ childLock: ChildLock.On });
     NO_PERSISTENT_LOCK.reported();
-    NO_PERSISTENT_LOCK.settled();
+    NO_PERSISTENT_LOCK.settled(false);
 
     expect(purifier.locks).toBe(0);
   });

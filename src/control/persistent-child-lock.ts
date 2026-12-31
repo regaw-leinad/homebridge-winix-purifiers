@@ -7,8 +7,8 @@ export interface PersistentLock {
   asked(changes: Partial<Controls>): void;
   /** Call for every report, after applying it, and when the purifier can't be reached. */
   reported(): void;
-  /** Call when everything asked of the purifier has been sent or given up on. */
-  settled(): void;
+  /** Call when everything asked of the purifier has been sent or given up on, saying whether a command could not be sent. */
+  settled(failed: boolean): void;
 }
 
 export interface LockedPurifier {
@@ -53,6 +53,10 @@ export class PersistentChildLock implements PersistentLock {
   }
 
   asked(changes: Partial<Controls>): void {
+    const power = this.purifier.current()?.power;
+    if (changes.power !== undefined && changes.power !== power) {
+      this.last = undefined;
+    }
     if (changes.childLock === undefined) {
       return;
     }
@@ -81,7 +85,11 @@ export class PersistentChildLock implements PersistentLock {
     this.putBack();
   }
 
-  settled(): void {
+  settled(failed: boolean): void {
+    if (failed) {
+      this.tried = undefined;
+      return;
+    }
     this.putBack();
   }
 
