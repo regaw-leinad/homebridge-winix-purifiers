@@ -32,10 +32,15 @@ import { liveSettings } from './status/live-settings';
 import { DEFAULT_FAILOVER_SETTINGS, FailoverStatusSource } from './status/failover-status-source';
 import { loadInstallId } from './status/install-id';
 import { UpdateMode } from './status/update-mode';
+import { RefreshRequests } from './status/refresh-requests';
+import { AccountChanges } from './purifier-list/account-changes';
+import { DEFAULT_MISSING_SETTINGS, isGone, missedAgain, Missing } from './purifier-list/missing-purifiers';
 
 const DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES = 60;
 const FIRST_START_RETRY_MS = 30 * 1000;
 const LONGEST_START_RETRY_MS = 30 * 60 * 1000;
+// The least time between refreshes asked for by something seen on the live connection.
+const DEVICE_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 const CATALOG_FILE_NAME = 'model-catalog.json';
 const INSTALL_ID_FILE_NAME = 'install-id';
 
@@ -44,6 +49,7 @@ export interface DeviceContext extends UnknownContext {
   attributes?: string[];
   hold?: HoldState;
   persistentLock?: PersistentLockState;
+  missing?: Missing;
 }
 
 export class WinixPurifierPlatform implements DynamicPlatformPlugin {
@@ -59,6 +65,9 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
   private readonly skipped = new Set<string>();
   client!: WinixClient;
   private statusSource!: StatusSource;
+  private readonly listRefreshes = new RefreshRequests(DEVICE_REFRESH_COOLDOWN_MS);
+  private readonly changes = new AccountChanges(() => this.listRefreshes.request());
+  private readonly missingSettings = DEFAULT_MISSING_SETTINGS;
   readonly catalog: ModelCatalog;
   private winix: WinixHandler;
 
@@ -127,6 +136,7 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     // refresh devices on the configured interval
     const refreshIntervalMs = (this.config.deviceRefreshIntervalMinutes ?? DEFAULT_DEVICE_REFRESH_INTERVAL_MINUTES) * 60 * 1000;
     setInterval(async () => await this.discoverDevices(), refreshIntervalMs);
+    this.listRefreshes.serve(() => this.discoverDevices());
   }
 
   private async connect(auth: WinixPluginAuth): Promise<void> {
@@ -153,7 +163,9 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
 
     const installIdPath = path.join(this.api.user.storagePath(), STORAGE_DIRECTORY_NAME, INSTALL_ID_FILE_NAME);
     const stream = new WinixEventStream(this.winix, { clientInstanceId: await loadInstallId(installIdPath) });
-    const live = new LiveStatusSource(stream, this.client, liveSettings(this.config, this.log), this.log);
+    const live = new LiveStatusSource(
+      stream, this.client, liveSettings(this.config, this.log), this.log, this.changes,
+    );
     return new FailoverStatusSource([live, polling], DEFAULT_FAILOVER_SETTINGS, this.log, mode => updates.changed(mode));
   }
 
@@ -181,41 +193,88 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     }
     devices = devices.filter(isPurifier);
 
+    // An empty list is more likely Winix failing than every purifier being removed.
     if (devices.length === 0) {
       this.log.error('No Winix devices found. Please add devices to your Winix account.');
       return;
     }
 
+    const listed = devices.map(device => device.deviceId);
     const discoveredUUIDs = new Set<string>();
 
     for (const device of devices) {
-      const uuid = this.api.hap.uuid.generate(device.deviceId);
-      let accessory = this.accessories.get(uuid);
+      let accessory = this.accessoryFor(device, listed);
       this.log.debug('Found', accessory ? 'existing' : 'new', 'accessory:', this.logName(device));
 
-      if (accessory && this.handlers.has(uuid)) {
-        // Existing device on refresh: update metadata only, keep handler + polling loop
-        accessory.context.device = device;
-        this.api.updatePlatformAccessories([accessory]);
-      } else if (accessory) {
-        // First boot with cached accessory: create handler
-        accessory.context.device = device;
-        const handler = await this.createNewAccessoryHandler(accessory);
-        this.handlers.set(uuid, handler);
-        this.api.updatePlatformAccessories([accessory]);
-      } else {
+      if (!accessory) {
+        const uuid = this.api.hap.uuid.generate(device.deviceId);
         accessory = new this.api.platformAccessory(device.deviceAlias, uuid, Categories.AIR_PURIFIER);
         accessory.context.device = device;
-        const handler = await this.createNewAccessoryHandler(accessory);
         this.accessories.set(uuid, accessory);
-        this.handlers.set(uuid, handler);
+        this.handlers.set(uuid, await this.createNewAccessoryHandler(accessory));
         this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+        discoveredUUIDs.add(uuid);
+        continue;
       }
 
+      const watched = this.handlers.has(accessory.UUID) && accessory.context.device.deviceId === device.deviceId;
+      if (accessory.context.missing) {
+        this.log.info(`${this.logName(device)} is back on the Winix account`);
+        delete accessory.context.missing;
+      }
+      accessory.context.device = device;
+      if (!watched) {
+        // Cached from an earlier run, or paired again under a new device ID.
+        this.handlers.get(accessory.UUID)?.stop();
+        this.handlers.set(accessory.UUID, await this.createNewAccessoryHandler(accessory));
+      }
+      this.api.updatePlatformAccessories([accessory]);
       discoveredUUIDs.add(accessory.UUID);
     }
 
-    this.removeOldDevices(discoveredUUIDs);
+    this.changes.explained(listed);
+    await this.keepOrRemoveMissing(discoveredUUIDs);
+  }
+
+  private accessoryFor(device: WinixDevice, listed: string[]): PlatformAccessory<DeviceContext> | undefined {
+    const accessories = [...this.accessories.values()];
+    // Pairing a purifier again gives it a new device ID. Its accessory is kept so HomeKit keeps its room and scenes.
+    return accessories.find(accessory => accessory.context.device.deviceId === device.deviceId)
+      ?? accessories.find(({ context }) => !!device.mac && context.device.mac === device.mac && !listed.includes(context.device.deviceId));
+  }
+
+  private async keepOrRemoveMissing(discoveredUUIDs: Set<string>): Promise<void> {
+    const now = Date.now();
+    for (const accessory of this.accessories.values()) {
+      if (discoveredUUIDs.has(accessory.UUID)) {
+        continue;
+      }
+
+      const name = this.logName(accessory.context.device);
+      const missing = missedAgain(accessory.context.missing, now);
+      if (isGone(missing, this.missingSettings, now)) {
+        this.log.info(`${name} has been off the Winix account for a while, removing it`);
+        this.remove(accessory);
+        continue;
+      }
+
+      if (!accessory.context.missing) {
+        this.log.warn(`${name} is not on the Winix account anymore. It is kept as not responding, and removed if it stays away.`);
+      }
+      accessory.context.missing = missing;
+      this.api.updatePlatformAccessories([accessory]);
+      // A purifier Winix only left out of this list keeps working. One that is gone shows as not responding.
+      if (!this.handlers.has(accessory.UUID)) {
+        this.handlers.set(accessory.UUID, await this.createNewAccessoryHandler(accessory));
+      }
+    }
+  }
+
+  private remove(accessory: PlatformAccessory<DeviceContext>): void {
+    this.handlers.get(accessory.UUID)?.stop();
+    this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    this.accessories.delete(accessory.UUID);
+    this.handlers.delete(accessory.UUID);
   }
 
   private async createNewAccessoryHandler(accessory: PlatformAccessory<DeviceContext>): Promise<WinixPurifierAccessory> {
@@ -247,21 +306,6 @@ export class WinixPurifierPlatform implements DynamicPlatformPlugin {
     } finally {
       this.unsuppressCharacteristicWarnings(accessory);
     }
-  }
-
-  private removeOldDevices(discoveredUUIDs: Set<string>): void {
-    this.accessories.forEach((accessory) => {
-      // if we've seen this accessory in discovered devices, don't remove it
-      if (discoveredUUIDs.has(accessory.UUID)) {
-        return;
-      }
-
-      this.log.debug('Removing old accessory:', this.logName(accessory.context.device));
-      this.handlers.get(accessory.UUID)?.stop();
-      this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-      this.accessories.delete(accessory.UUID);
-      this.handlers.delete(accessory.UUID);
-    });
   }
 
   configureAccessory(accessory: PlatformAccessory): void {

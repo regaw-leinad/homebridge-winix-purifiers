@@ -27,6 +27,7 @@ const newListener = () => ({ status: vi.fn(), reachable: vi.fn() }) satisfies St
 describe('LiveStatusSource', () => {
   const requester = { requestDeviceStatus: vi.fn() };
   const onAvailable = vi.fn();
+  const sightings = { unknown: vi.fn(), unregistered: vi.fn() };
   let stream: FakeStream;
   let source: LiveStatusSource;
 
@@ -35,7 +36,7 @@ describe('LiveStatusSource', () => {
     vi.resetAllMocks();
     requester.requestDeviceStatus.mockResolvedValue(undefined);
     stream = new FakeStream();
-    source = new LiveStatusSource(stream, requester, DEFAULT_LIVE_SETTINGS, mockLog);
+    source = new LiveStatusSource(stream, requester, DEFAULT_LIVE_SETTINGS, mockLog, sightings);
   });
 
   afterEach(async () => {
@@ -220,6 +221,25 @@ describe('LiveStatusSource', () => {
       expect(listener.status).not.toHaveBeenCalled();
     });
 
+    // What a newly paired or shared C545 sends: readings under a device id not in the list yet.
+    it('says which purifier reported when it is not watching it', async () => {
+      await source.start(onAvailable);
+      await watchAnswered('dev-1');
+
+      stream.emit('event', status('dev-2'));
+
+      expect(sightings.unknown.mock.calls).toEqual([['dev-2']]);
+    });
+
+    it('says nothing for a purifier it is not watching going offline', async () => {
+      await source.start(onAvailable);
+      await watchAnswered('dev-1');
+
+      stream.emit('event', presence('dev-2', false));
+
+      expect(sightings.unknown).not.toHaveBeenCalled();
+    });
+
     it('passes on a purifier going offline and coming back', async () => {
       await source.start(onAvailable);
       const listener = await watchAnswered('dev-1');
@@ -366,6 +386,19 @@ describe('LiveStatusSource', () => {
       expect(listener.reachable).toHaveBeenLastCalledWith(false);
       expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('lost its connection to Winix'));
       expect(onAvailable).not.toHaveBeenCalledWith(false);
+      expect(sightings.unregistered).not.toHaveBeenCalled();
+    });
+
+    // What Winix answered for a C545 after it was removed from the account.
+    it('says which purifier Winix refused as not registered', async () => {
+      await source.start(onAvailable);
+      const listener = await watchAnswered('dev-1');
+      requester.requestDeviceStatus.mockRejectedValue(new Error('device not registered'));
+
+      await vi.advanceTimersByTimeAsync(reportIntervalMs);
+
+      expect(listener.reachable).toHaveBeenLastCalledWith(false);
+      expect(sightings.unregistered).toHaveBeenCalledWith('dev-1');
     });
 
     // What Winix answered for a C545 after it was removed from the account.

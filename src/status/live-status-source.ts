@@ -12,6 +12,14 @@ export interface EventStream {
   on(event: 'close', listener: (error?: Error) => void): unknown;
 }
 
+/** Told what the connection shows about which purifiers are on the account. */
+export interface PurifierSightings {
+  /** A report came from a purifier that is not watched. */
+  unknown(deviceId: string): void;
+  /** Winix answered that a watched purifier is not registered. */
+  unregistered(deviceId: string): void;
+}
+
 export class LiveStatusSource implements StatusSource {
 
   readonly name = 'live';
@@ -30,6 +38,7 @@ export class LiveStatusSource implements StatusSource {
     private readonly requester: StatusRequester,
     private readonly settings: LiveSettings,
     private readonly log: Logger,
+    private readonly sightings: PurifierSightings,
   ) {
     this.reconnectDelayMs = settings.reconnectMinMs;
     stream.on('event', event => this.onEvent(event));
@@ -54,7 +63,10 @@ export class LiveStatusSource implements StatusSource {
 
   async watch(deviceId: string, listener: StatusListener, log: DeviceLogger): Promise<void> {
     this.unwatch(deviceId);
-    const device = new LiveDevice(deviceId, this.requester, this.settings, listener, log, () => this.onMissedReply());
+    const device = new LiveDevice(
+      deviceId, this.requester, this.settings, listener, log,
+      () => this.onMissedReply(), () => this.sightings.unregistered(deviceId),
+    );
     this.devices.set(deviceId, device);
     if (!this.connected) {
       return;
@@ -96,8 +108,15 @@ export class LiveStatusSource implements StatusSource {
   }
 
   private onEvent(event: WinixEvent): void {
+    if (!this.running) {
+      return;
+    }
     const device = this.devices.get(event.deviceId);
-    if (!device || !this.running) {
+    if (!device) {
+      // A purifier paired or shared since the list was read reports like any other.
+      if (event.type === 'attributes') {
+        this.sightings.unknown(event.deviceId);
+      }
       return;
     }
 
